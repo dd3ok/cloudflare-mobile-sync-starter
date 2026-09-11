@@ -25,6 +25,30 @@ A user's account inside one Deployment Instance. Use of the same identity provid
 Application does not make the two Product Accounts the same account.
 _Avoid_: Studio account, global account
 
+**Account Generation**:
+One lifetime of a Product Account, from creation through deletion. A later account created for
+the same identity-provider identity belongs to a different generation.
+_Avoid_: Provider subject, login session
+
+**Recovery Generation**:
+The identity of one reconciled server history offered to a Host Application. A restored history
+has a new Recovery Generation even when it belongs to the same Deployment Instance.
+_Avoid_: Account Generation, release version
+
+**Deletion Receipt**:
+Short-lived evidence allowing a caller to learn the outcome of its account-deletion request.
+_Avoid_: Recovery Ledger, backup
+
+**Recovery Ledger**:
+The independently preserved record of authorized erasures that must remain effective after
+application-data restoration.
+_Avoid_: Deletion Receipt, audit log
+
+**Recovery Coverage**:
+Evidence that a Recovery Ledger contains every required erasure between an eligible restore
+baseline and the point at which service writes stopped.
+_Avoid_: File checksum, latest timestamp
+
 **Identity Proof**:
 Short-lived evidence from an identity provider used to establish or recover a Product Account
 session. It is not the Product Account itself.

@@ -1,5 +1,9 @@
 # Synthetic account recovery experiment
 
+The resulting design is recorded in [ADR 0019](./adr/0019-fence-restoration-with-independent-erasure-history.md)
+and [the recovery contract](./RECOVERY_CONTRACT.md). These remain implementation requirements;
+the characterization tests below do not demonstrate that the new policy is implemented.
+
 The local fixture in `apps/worker/test/account-recovery-fixture.test.ts` explores account-generation deletion after a hypothetical pre-deletion snapshot restore. It uses the actual D1 migrations and local Workers Vitest runtime, with synthetic identities only. It neither restores a remote database nor implements an operator recovery command.
 
 ## What the fixture checks

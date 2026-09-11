@@ -108,6 +108,16 @@ Provider token columns remain nullable and must be null after native Google
 sign-in. Sync identity is `(session user, collection, recordId)`. Provider email
 is mutable profile data; Google `sub` is the provider account identity.
 
+## Planned restoration boundary
+
+[ADR 0019](./adr/0019-fence-restoration-with-independent-erasure-history.md) and
+[the recovery contract](./RECOVERY_CONTRACT.md) define the next recovery design:
+independently witnessed erasure intent, complete restore coverage, invalidation
+of restored authentication state and a generation-aware sync protocol. These
+are not implemented by the current v1 runtime. The existing request-purge
+ledger supports REQUEST_DB-only reconciliation; it does not independently
+survive restoration of APP_DB itself.
+
 ## Historical compatibility
 
 The PKCE browser handoff is removed from runtime and active documentation.
