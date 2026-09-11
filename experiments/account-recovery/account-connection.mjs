@@ -17,10 +17,14 @@ export function connectAccountDeletion(lab) {
 
 // Only the D1 operations used by account.ts, backed by real local SQLite statements.
 // This is neither a D1 emulator nor an HTTP/authentication adapter.
-function localAccountDatabase(sqlite) {
+export function localAccountDatabase(sqlite, beforeCommit = () => {}) {
   const statement = (sql, values = []) => {
     const execute = () => {
-      const result = sqlite.prepare(sql).run(...values);
+      const prepared = sqlite.prepare(sql);
+      if (/^\s*SELECT\b/i.test(sql)) {
+        return { success: true, results: prepared.all(...values), meta: { changes: 0 } };
+      }
+      const result = prepared.run(...values);
       return { success: true, results: [], meta: { changes: Number(result.changes) } };
     };
     return {
@@ -44,6 +48,7 @@ function localAccountDatabase(sqlite) {
       sqlite.exec("BEGIN IMMEDIATE");
       try {
         const results = statements.map((item) => item.execute());
+        beforeCommit();
         sqlite.exec("COMMIT");
         return results;
       } catch (error) {
@@ -54,8 +59,11 @@ function localAccountDatabase(sqlite) {
   };
 }
 
-export async function commitAccountDeletion(sqlite, { operationId, userId }) {
-  const db = localAccountDatabase(sqlite);
+export async function commitAccountDeletion(
+  sqlite,
+  { operationId, userId, beforeCommit = () => {} },
+) {
+  const db = localAccountDatabase(sqlite, beforeCommit);
   const receiptInput = { operationId, expectedSubjectId: userId };
   await deleteAccountData(db, userId, receiptInput);
   const receipt = await readAccountDeletionReceipt(db, receiptInput);

@@ -6,8 +6,11 @@ the intended invariants and delivery sequence; the current v1 runtime remains un
 The first local implementation now exists in
 [`experiments/account-recovery`](../experiments/account-recovery/README.md): persistent account
 intent/witness storage, crash recovery, exact-generation replay, auth invalidation and local
-admission fencing. Its 28 tests cover a bounded synthetic fault model. Record/portal coverage,
-production authority and versioned client integration below remain implementation requirements.
+admission fencing. The expanded lab also covers record/retained-marker and request-detail replay;
+the portable client now has opt-in v2 quarantine and stale-response fencing. These remain bounded
+local implementations: production authority, authenticated ingress, incarnation-aware mutation
+transport and the physical Host Application adapter below remain requirements. See the
+[delivery plan](./RECOVERY_DELIVERY.md) and [lab boundaries](../experiments/account-recovery/README.md).
 
 ## Evidence and scope
 

@@ -1,7 +1,12 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-export const fixtureScope = { instance: "synthetic", lineage: "app-1", baseline: "empty-1" };
+export const fixtureScope = {
+  instance: "synthetic",
+  lineage: "app-1",
+  baseline: "empty-1",
+  requestLineage: "requests-1",
+};
 
 // Privileged synthetic fixture setup only; never a provider-authentication adapter.
 export function seedAccount(directory, id, providerSubject = id) {

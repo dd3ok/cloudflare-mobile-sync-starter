@@ -3,13 +3,21 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { applyRecordErasure, applyRequestErasure, erasureAction } from "./erasure.mjs";
 
 const genesis = "0".repeat(64);
 const ttl = 7 * 24 * 60 * 60 * 1000;
-const files = ["app.sqlite", "history.sqlite", "witness.sqlite", "coordination.sqlite"];
+const files = [
+  "app.sqlite",
+  "history.sqlite",
+  "witness.sqlite",
+  "coordination.sqlite",
+  "requests.sqlite",
+];
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const fileHash = (path) => hash(readFileSync(path));
-const scopeKey = (scope) => JSON.stringify([scope.instance, scope.lineage, scope.baseline]);
+const scopeKey = (scope) =>
+  JSON.stringify([scope.instance, scope.lineage, scope.baseline, scope.requestLineage]);
 
 function database(path, create = false) {
   if (!create && !existsSync(path)) throw new Error("Recovery component missing");
@@ -38,11 +46,12 @@ function identifier(value) {
 }
 
 export function createRecoveryLab(directory, scope) {
-  for (const value of [scope.instance, scope.lineage, scope.baseline]) identifier(value);
+  for (const value of [scope.instance, scope.lineage, scope.baseline, scope.requestLineage])
+    identifier(value);
   mkdirSync(directory); // Must be a new directory: never initialize over existing databases.
   const opened = files.map((file) => database(join(directory, file), true));
   try {
-    const [app, history, witness, coordination] = opened;
+    const [app, history, witness, coordination, requests] = opened;
     const migrations = new URL("../../apps/worker/migrations/", import.meta.url);
     for (const file of readdirSync(migrations)
       .filter((name) => name.endsWith(".sql"))
@@ -51,10 +60,23 @@ export function createRecoveryLab(directory, scope) {
     }
     app.exec("CREATE TABLE recovery_lab_identity (scope TEXT NOT NULL)");
     app.prepare("INSERT INTO recovery_lab_identity VALUES (?)").run(scopeKey(scope));
+    app.exec(`CREATE TABLE recovery_record_identity (
+      user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+      collection TEXT NOT NULL, record_id TEXT NOT NULL, incarnation TEXT NOT NULL,
+      PRIMARY KEY(user_id,collection,record_id)) STRICT`);
+    const requestMigrations = new URL("../../apps/worker/request-migrations/", import.meta.url);
+    for (const file of readdirSync(requestMigrations)
+      .filter((name) => name.endsWith(".sql"))
+      .sort()) {
+      requests.exec(readFileSync(new URL(file, requestMigrations), "utf8"));
+    }
+    requests.exec("CREATE TABLE recovery_lab_identity (scope TEXT NOT NULL)");
+    requests.prepare("INSERT INTO recovery_lab_identity VALUES (?)").run(scopeKey(scope));
     history.exec(`
       CREATE TABLE intent (
         seq INTEGER PRIMARY KEY, operation TEXT NOT NULL UNIQUE, target TEXT NOT NULL,
-        accepted_at TEXT NOT NULL, previous TEXT NOT NULL, digest TEXT NOT NULL, mac TEXT NOT NULL
+        accepted_at TEXT NOT NULL, previous TEXT NOT NULL, digest TEXT NOT NULL, mac TEXT NOT NULL,
+        action TEXT NOT NULL
       ) STRICT;
       CREATE TABLE completion (operation TEXT PRIMARY KEY, completed_at TEXT NOT NULL) STRICT;
       CREATE TRIGGER intent_no_delete BEFORE DELETE ON intent BEGIN SELECT RAISE(ABORT,'immutable'); END;
@@ -66,7 +88,7 @@ export function createRecoveryLab(directory, scope) {
         seq INTEGER NOT NULL, digest TEXT NOT NULL, generation TEXT NOT NULL,
         fence TEXT NOT NULL CHECK(fence IN ('open','closed'))
       ) STRICT;
-      CREATE TABLE snapshot (id TEXT PRIMARY KEY, digest TEXT NOT NULL) STRICT;
+      CREATE TABLE snapshot (id TEXT PRIMARY KEY, digest TEXT NOT NULL, request_digest TEXT NOT NULL) STRICT;
     `);
     witness
       .prepare("INSERT INTO state VALUES (1, ?, ?, 0, ?, ?, 'open')")
@@ -85,6 +107,7 @@ export class RecoveryLab {
   #history;
   #witness;
   #coordination;
+  #requests;
   #fault;
 
   constructor(directory, scope, fault = () => {}) {
@@ -97,9 +120,10 @@ export class RecoveryLab {
     const opened = [];
     try {
       for (const file of files) opened.push(database(join(directory, file)));
-      [this.#app, this.#history, this.#witness, this.#coordination] = opened;
+      [this.#app, this.#history, this.#witness, this.#coordination, this.#requests] = opened;
       this.#state();
       this.#identity(this.#app);
+      this.#identity(this.#requests);
     } catch (error) {
       for (const db of opened) db.close();
       throw error;
@@ -107,7 +131,8 @@ export class RecoveryLab {
   }
 
   close() {
-    for (const db of [this.#app, this.#history, this.#witness, this.#coordination]) db.close();
+    for (const db of [this.#app, this.#history, this.#witness, this.#coordination, this.#requests])
+      db.close();
   }
 
   #state() {
@@ -129,6 +154,8 @@ export class RecoveryLab {
       // Another authority process may have replaced the synthetic APP_DB during recovery.
       this.#app.close();
       this.#app = database(join(this.#directory, "app.sqlite"));
+      this.#requests.close();
+      this.#requests = database(join(this.#directory, "requests.sqlite"));
       return action();
     });
   }
@@ -136,13 +163,14 @@ export class RecoveryLab {
   #digest(row) {
     return hash(
       JSON.stringify([
-        1,
+        2,
         this.#scope,
         row.seq,
         row.operation,
         row.target,
         row.accepted_at,
         row.previous,
+        row.action,
       ]),
     );
   }
@@ -154,6 +182,7 @@ export class RecoveryLab {
     for (const [index, row] of rows.entries()) {
       identifier(row.operation);
       identifier(row.target);
+      erasureAction(row.action);
       const digest = this.#digest(row);
       const mac = createHmac("sha256", state.signing_key).update(digest).digest("hex");
       if (
@@ -198,7 +227,12 @@ export class RecoveryLab {
       Date.parse(session.expiresAt) <= Date.now()
     )
       throw new Error("Session rejected");
-    if (!allowPending && rows.some((row) => row.target === session.userId)) {
+    if (
+      !allowPending &&
+      rows.some(
+        (row) => row.target === session.userId && erasureAction(row.action).kind === "account",
+      )
+    ) {
       throw new Error("Account generation deleted or pending deletion");
     }
     return { session, rows };
@@ -229,38 +263,16 @@ export class RecoveryLab {
     ) {
       throw new Error("Deletion authorization rejected");
     }
-    let rows = admitted.rows;
-    let intent = rows.find((row) => row.operation === operationId);
-    if (intent && intent.target !== expectedUserId) throw new Error("Idempotency target mismatch");
-    if (!intent) {
-      if (rows.some((row) => row.target === expectedUserId))
-        throw new Error("Deletion already pending");
-      intent = {
-        seq: rows.length + 1,
-        operation: operationId,
-        target: expectedUserId,
-        accepted_at: new Date().toISOString(),
-        previous: rows.at(-1)?.digest ?? genesis,
-      };
-      const digest = this.#digest(intent);
-      const mac = createHmac("sha256", this.#state().signing_key).update(digest).digest("hex");
-      this.#fault("beforeIntent");
-      this.#history
-        .prepare("INSERT INTO intent VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(
-          intent.seq,
-          intent.operation,
-          intent.target,
-          intent.accepted_at,
-          intent.previous,
-          digest,
-          mac,
-        );
-      this.#fault("afterIntent");
-      rows = this.#verify();
+    const rows = admitted.rows;
+    if (
+      !rows.some((row) => row.operation === operationId) &&
+      rows.some(
+        (row) => row.target === expectedUserId && erasureAction(row.action).kind === "account",
+      )
+    ) {
+      throw new Error("Deletion already pending");
     }
-    this.#recordWitness(rows);
-    return intent;
+    return this.#appendErasure(expectedUserId, operationId, { kind: "account" }, rows);
   }
 
   requestDeletion(request) {
@@ -283,27 +295,73 @@ export class RecoveryLab {
 
   // Local integration only. The supplied commit owns its APP_DB transaction; this lock
   // stays held across await so another authority process cannot restore beneath it.
+  async #lockedAsync(action) {
+    this.#coordination.exec("BEGIN IMMEDIATE");
+    try {
+      this.#app.close();
+      this.#app = database(join(this.#directory, "app.sqlite"));
+      this.#requests.close();
+      this.#requests = database(join(this.#directory, "requests.sqlite"));
+      const result = await action();
+      this.#coordination.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.#coordination.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  #context(sessionId, generation = this.#state().generation) {
+    const { session } = this.#admit(sessionId, generation);
+    const [instanceId, databaseLineage] = JSON.parse(this.#scope);
+    return {
+      protocol: "recovery-v2",
+      instanceId,
+      databaseLineage,
+      accountGeneration: session.userId,
+      recoveryGeneration: generation,
+    };
+  }
+
+  // Synthetic session selection only; production ingress must authenticate independently.
+  recoveryContext(sessionId) {
+    return this.#locked(() => this.#context(sessionId));
+  }
+
+  withRecoveryContext(sessionId, context, effect) {
+    return this.#lockedAsync(async () => {
+      const actual = this.#context(sessionId, context?.recoveryGeneration);
+      if (Object.keys(actual).some((key) => actual[key] !== context?.[key])) {
+        throw new Error("Recovery fenced");
+      }
+      if (
+        this.#verify().some(
+          (row) =>
+            row.target === actual.accountGeneration && erasureAction(row.action).kind === "record",
+        )
+      ) {
+        throw new Error("Record incarnation transport coverage required");
+      }
+      return { context: actual, response: await effect(this.#app, actual.accountGeneration) };
+    });
+  }
+
   connectDeletion(commit) {
-    const run = async (prepare) => {
-      this.#coordination.exec("BEGIN IMMEDIATE");
-      try {
-        this.#app.close();
-        this.#app = database(join(this.#directory, "app.sqlite"));
+    const run = (prepare) =>
+      this.#lockedAsync(async () => {
         const intent = prepare();
+        if (erasureAction(intent.action).kind !== "account")
+          throw new Error("Not an account deletion intent");
         const outcome = await commit(this.#app, {
           operationId: intent.operation,
           userId: intent.target,
+          beforeCommit: () => this.#fault("beforeAppCommit"),
         });
         this.#fault("afterAppCommit");
         this.#verifyAbsent(intent.target);
         const completed = this.#complete(intent);
-        this.#coordination.exec("COMMIT");
         return { ...completed, outcome };
-      } catch (error) {
-        this.#coordination.exec("ROLLBACK");
-        throw error;
-      }
-    };
+      });
     return {
       request: (request) => run(() => this.#prepareDeletion(request)),
       resume: (operationId) => run(() => this.#resumeIntent(operationId)),
@@ -311,6 +369,17 @@ export class RecoveryLab {
   }
 
   #apply(intent, receipt) {
+    const action = erasureAction(intent.action);
+    if (action.kind !== "account") {
+      const db = action.kind === "record" ? this.#app : this.#requests;
+      transaction(db, () => {
+        if (action.kind === "record") applyRecordErasure(db, intent, action);
+        else applyRequestErasure(db, intent, action);
+        this.#fault("beforeAppCommit");
+      });
+      this.#fault("afterAppCommit");
+      return;
+    }
     transaction(this.#app, () => {
       const exists = this.#app.prepare("SELECT id FROM user WHERE id=?").get(intent.target);
       if (receipt && exists) {
@@ -361,6 +430,7 @@ export class RecoveryLab {
       ["sync_changes", "user_id"],
       ["sync_mutations", "user_id"],
       ["mobile_auth_handoff", "user_id"],
+      ["recovery_record_identity", "user_id"],
     ]) {
       if (this.#app.prepare(`SELECT 1 FROM ${table} WHERE ${column}=? LIMIT 1`).get(target)) {
         throw new Error("Dependent deletion target survived");
@@ -383,28 +453,188 @@ export class RecoveryLab {
   }
 
   putNote({ sessionId, generation, recordId, text }) {
-    return this.#locked(() => {
-      const { session } = this.#admit(sessionId, generation);
-      const id = identifier(recordId);
-      if (typeof text !== "string" || text.length > 4096) throw new Error("Invalid synthetic note");
-      const revision =
-        this.#app
+    return this.#locked(() =>
+      transaction(this.#app, () => {
+        const { session } = this.#admit(sessionId, generation);
+        const id = identifier(recordId);
+        const priorIdentity = this.#app
           .prepare(
-            "SELECT revision FROM sync_records WHERE user_id=? AND collection='notes-v1' AND record_id=?",
+            "SELECT incarnation FROM recovery_record_identity WHERE user_id=? AND collection='notes-v1' AND record_id=?",
           )
-          .get(session.userId, id)?.revision ?? 0;
-      this.#app
-        .prepare(`INSERT INTO sync_mutations
+          .get(session.userId, id);
+        if (
+          this.#verify().some((row) => {
+            const action = erasureAction(row.action);
+            return (
+              row.target === session.userId &&
+              action.kind === "record" &&
+              action.collection === "notes-v1" &&
+              action.recordId === id &&
+              (!priorIdentity || action.incarnation === priorIdentity.incarnation)
+            );
+          })
+        )
+          throw new Error("Record incarnation erased or pending");
+        if (typeof text !== "string" || text.length > 4096)
+          throw new Error("Invalid synthetic note");
+        const revision =
+          this.#app
+            .prepare(
+              "SELECT revision FROM sync_records WHERE user_id=? AND collection='notes-v1' AND record_id=?",
+            )
+            .get(session.userId, id)?.revision ?? 0;
+        this.#app
+          .prepare(`INSERT INTO sync_mutations
         (user_id,mutation_id,collection,record_id,operation,base_revision,payload,created_at)
         VALUES (?,?,'notes-v1',?,'put',?,?,?)`)
-        .run(
-          session.userId,
-          randomUUID(),
-          id,
-          revision,
-          JSON.stringify({ text }),
-          new Date().toISOString(),
-        );
+          .run(
+            session.userId,
+            randomUUID(),
+            id,
+            revision,
+            JSON.stringify({ text }),
+            new Date().toISOString(),
+          );
+        if (!priorIdentity)
+          this.#app
+            .prepare("INSERT INTO recovery_record_identity VALUES (?,'notes-v1',?,?)")
+            .run(session.userId, id, randomUUID());
+      }),
+    );
+  }
+
+  #appendErasure(target, operationId, action, rows = this.#verify()) {
+    identifier(target);
+    identifier(operationId);
+    const encoded = JSON.stringify(erasureAction(action));
+    const prior = rows.find((row) => row.operation === operationId);
+    if (prior) {
+      if (prior.target !== target || prior.action !== encoded)
+        throw new Error("Idempotency target mismatch");
+      this.#recordWitness(rows);
+      return prior;
+    }
+    const intent = {
+      seq: rows.length + 1,
+      operation: operationId,
+      target,
+      accepted_at: new Date().toISOString(),
+      previous: rows.at(-1)?.digest ?? genesis,
+      action: encoded,
+    };
+    const digest = this.#digest(intent);
+    const mac = createHmac("sha256", this.#state().signing_key).update(digest).digest("hex");
+    this.#fault("beforeIntent");
+    this.#history
+      .prepare("INSERT INTO intent VALUES (?,?,?,?,?,?,?,?)")
+      .run(
+        intent.seq,
+        intent.operation,
+        target,
+        intent.accepted_at,
+        intent.previous,
+        digest,
+        mac,
+        encoded,
+      );
+    this.#fault("afterIntent");
+    this.#recordWitness(this.#verify());
+    return intent;
+  }
+
+  eraseRecord({
+    sessionId,
+    generation,
+    operationId,
+    expectedUserId,
+    collection,
+    recordId,
+    incarnation,
+    revision,
+    marker = null,
+  }) {
+    return this.#locked(() => {
+      const { session, rows } = this.#admit(sessionId, generation);
+      if (session.userId !== expectedUserId) throw new Error("Deletion authorization rejected");
+      const action = erasureAction({
+        kind: "record",
+        collection,
+        recordId,
+        incarnation,
+        revision,
+        marker,
+      });
+      if (
+        action.marker &&
+        (action.marker.head.lineageId !== incarnation ||
+          action.marker.accountSlotKey !== hash(`synthetic:${session.userId}`) ||
+          action.marker.head.schema !== "synthetic-lineage" ||
+          action.marker.v !== 1)
+      ) {
+        throw new Error("Retained marker target mismatch");
+      }
+      const prior = rows.find((row) => row.operation === operationId);
+      if (!prior) {
+        const current = this.#app
+          .prepare(`SELECT r.revision,i.incarnation FROM sync_records r
+          JOIN recovery_record_identity i USING(user_id,collection,record_id)
+          WHERE r.user_id=? AND r.collection=? AND r.record_id=?`)
+          .get(session.userId, collection, recordId);
+        if (current?.revision !== revision || current?.incarnation !== incarnation)
+          return { state: "conflict" };
+        if (
+          rows.some((row) => {
+            const other = erasureAction(row.action);
+            return (
+              row.target === session.userId &&
+              other.kind === "record" &&
+              other.collection === collection &&
+              other.recordId === recordId &&
+              other.incarnation === incarnation
+            );
+          })
+        )
+          throw new Error("Record erasure already pending or completed");
+      }
+      return this.#finish(this.#appendErasure(session.userId, operationId, action));
+    });
+  }
+
+  // Privileged synthetic retention runner. It derives eligibility from persisted terminal state.
+  purgeRequest({ caseId, operationId }) {
+    return this.#locked(() => {
+      const rows = this.#verify();
+      if (this.#state().fence !== "open") throw new Error("Recovery fenced");
+      const prior = rows.find((row) => row.operation === operationId);
+      if (prior) {
+        if (prior.target !== caseId || erasureAction(prior.action).kind !== "request-detail")
+          throw new Error("Idempotency target mismatch");
+        this.#recordWitness(rows);
+        return this.#finish(prior);
+      }
+      if (
+        rows.some(
+          (row) => row.target === caseId && erasureAction(row.action).kind === "request-detail",
+        )
+      )
+        throw new Error("Request purge already pending");
+      const row = this.#requests
+        .prepare("SELECT status,purge_after FROM request_case WHERE case_id=?")
+        .get(identifier(caseId));
+      if (
+        !row ||
+        row.status === "pending" ||
+        !Number.isSafeInteger(row.purge_after) ||
+        row.purge_after > Date.now()
+      ) {
+        throw new Error("Request purge not eligible");
+      }
+      return this.#finish(
+        this.#appendErasure(caseId, operationId, {
+          kind: "request-detail",
+          purgeAfter: row.purge_after,
+        }),
+      );
     });
   }
 
@@ -414,29 +644,45 @@ export class RecoveryLab {
       if (this.#state().fence !== "open") throw new Error("Recovery fenced");
       const id = randomUUID();
       const path = join(this.#directory, `snapshot-${id}.sqlite`);
+      const requestPath = join(this.#directory, `snapshot-${id}-requests.sqlite`);
       this.#app.close();
+      this.#requests.close();
       try {
         copyFileSync(join(this.#directory, "app.sqlite"), path, constants.COPYFILE_EXCL);
+        copyFileSync(
+          join(this.#directory, "requests.sqlite"),
+          requestPath,
+          constants.COPYFILE_EXCL,
+        );
       } finally {
         this.#app = database(join(this.#directory, "app.sqlite"));
+        this.#requests = database(join(this.#directory, "requests.sqlite"));
       }
-      this.#witness.prepare("INSERT INTO snapshot VALUES (?, ?)").run(id, fileHash(path));
+      this.#witness
+        .prepare("INSERT INTO snapshot VALUES (?, ?, ?)")
+        .run(id, fileHash(path), fileHash(requestPath));
       return id;
     });
   }
 
-  recoverSnapshot(snapshotId) {
+  recoverSnapshot(snapshotId, target = "both") {
     return this.#locked(() => {
       // Commit the fence independently: a process crash must never roll it back to open.
       this.#witness.prepare("UPDATE state SET fence='closed' WHERE id=1").run();
       this.#fault("afterRecoveryClose");
+      if (!["both", "app", "requests"].includes(target)) throw new Error("Invalid restore target");
       const rows = this.#verify();
       this.#recordWitness(rows);
       const snapshot = this.#witness
-        .prepare("SELECT digest FROM snapshot WHERE id=?")
+        .prepare("SELECT digest,request_digest FROM snapshot WHERE id=?")
         .get(identifier(snapshotId));
       const path = join(this.#directory, `snapshot-${snapshotId}.sqlite`);
-      if (!snapshot || fileHash(path) !== snapshot.digest)
+      const requestPath = join(this.#directory, `snapshot-${snapshotId}-requests.sqlite`);
+      if (
+        !snapshot ||
+        fileHash(path) !== snapshot.digest ||
+        fileHash(requestPath) !== snapshot.request_digest
+      )
         throw new Error("Snapshot integrity failure");
       const candidate = new DatabaseSync(path, { readOnly: true });
       try {
@@ -445,11 +691,15 @@ export class RecoveryLab {
         candidate.close();
       }
       this.#app.close();
+      this.#requests.close();
       try {
-        copyFileSync(path, join(this.#directory, "app.sqlite"));
+        if (target !== "requests") copyFileSync(path, join(this.#directory, "app.sqlite"));
+        if (target !== "app") copyFileSync(requestPath, join(this.#directory, "requests.sqlite"));
       } finally {
         this.#app = database(join(this.#directory, "app.sqlite"));
+        this.#requests = database(join(this.#directory, "requests.sqlite"));
       }
+      this.#identity(this.#requests);
       this.#fault("afterSnapshotRestore");
       for (const row of rows) this.#apply(row, false);
       transaction(this.#app, () => {

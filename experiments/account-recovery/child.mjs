@@ -16,7 +16,11 @@ try {
   } else if (operation === "recover") {
     lab.recoverSnapshot(value);
   } else if (operation === "resume") {
-    lab.resume("delete-old");
+    lab.resume(value || "delete-old");
+  } else if (operation === "erase-record") {
+    lab.eraseRecord(JSON.parse(value));
+  } else if (operation === "purge-request") {
+    lab.purgeRequest(JSON.parse(value));
   } else {
     throw new Error("Unknown synthetic child action");
   }

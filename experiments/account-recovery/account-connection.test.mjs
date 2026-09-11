@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -36,6 +37,80 @@ const count = (directory, table, where = "1=1", file = "app.sqlite") =>
     file,
     (db) => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get().n,
   );
+
+function runChild(directory, operationId, stage, action = "request") {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [
+        fileURLToPath(new URL("./connection-child.mjs", import.meta.url)),
+        directory,
+        operationId,
+        stage,
+        action,
+      ],
+      { windowsHide: true },
+    );
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(new Error("Connection child timed out"));
+    }, 20_000);
+    child.on("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timeout);
+      if (code !== 0 && code !== 86) reject(new Error(`Child exit ${code}: ${stderr}`));
+      else resolve(code);
+    });
+  });
+}
+
+it.each([
+  "beforeIntent",
+  "afterIntent",
+  "beforeWitness",
+  "afterWitness",
+  "beforeAppCommit",
+  "afterAppCommit",
+  "beforeCompletion",
+  "afterCompletion",
+])(
+  "reopens actual account connection after process exit at %s",
+  async (stage) => {
+    const { directory, lab, request, connected } = fixture();
+    const snapshot = lab.snapshot();
+    expect(await runChild(directory, request.operationId, stage)).toBe(86);
+    const committed = ["afterAppCommit", "beforeCompletion", "afterCompletion"].includes(stage);
+    expect(count(directory, "user", "id='old'")).toBe(committed ? 0 : 1);
+    expect(count(directory, "account_deletion_receipt")).toBe(committed ? 1 : 0);
+    expect(lab.status().completed).toBe(stage === "afterCompletion" ? 1 : 0);
+    if (stage === "beforeIntent") await connected.request(request);
+    else expect(await runChild(directory, request.operationId, "none", "resume")).toBe(0);
+    seedAccount(directory, "new", "old");
+    const receipt = withDatabase(directory, "app.sqlite", (db) =>
+      db.prepare("SELECT * FROM account_deletion_receipt").get(),
+    );
+    await connected.resume(request.operationId);
+    expect(count(directory, "user", "id='new'")).toBe(1);
+    expect(
+      withDatabase(directory, "app.sqlite", (db) =>
+        db.prepare("SELECT * FROM account_deletion_receipt").get(),
+      ),
+    ).toEqual(receipt);
+    expect(lab.status()).toMatchObject({ intents: 1, witnessed: 1, completed: 1 });
+    lab.recoverSnapshot(snapshot);
+    expect(count(directory, "user", "id='old'")).toBe(0);
+    expect(count(directory, "session")).toBe(0);
+    expect(count(directory, "account_deletion_receipt")).toBe(0);
+  },
+  45_000,
+);
 
 it("keeps the coordination lock across await and rejects overlapping work without rollback", async () => {
   const { directory, lab, request } = fixture();
@@ -169,4 +244,36 @@ it("does not manufacture a new receipt when the existing receipt has expired", a
   await expect(connected.resume(request.operationId)).rejects.toThrow();
   expect(count(directory, "account_deletion_receipt")).toBe(0);
   expect(lab.status().completed).toBe(0);
+  lab.resume(request.operationId);
+  expect(lab.status().completed).toBe(1);
+  expect(count(directory, "account_deletion_receipt")).toBe(0);
+});
+
+it("never interprets a record erasure intent as whole-account deletion", async () => {
+  const { directory, lab, request, connected } = fixture();
+  lab.putNote({
+    sessionId: request.sessionId,
+    generation: request.generation,
+    recordId: "note",
+    text: "synthetic",
+  });
+  const incarnation = withDatabase(
+    directory,
+    "app.sqlite",
+    (db) =>
+      db.prepare("SELECT incarnation FROM recovery_record_identity WHERE user_id='old'").get()
+        .incarnation,
+  );
+  lab.eraseRecord({
+    ...request,
+    collection: "notes-v1",
+    recordId: "note",
+    incarnation,
+    revision: 1,
+  });
+  await expect(connected.resume(request.operationId)).rejects.toThrow(
+    "Not an account deletion intent",
+  );
+  expect(count(directory, "user", "id='old'")).toBe(1);
+  expect(count(directory, "account_deletion_receipt")).toBe(0);
 });

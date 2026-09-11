@@ -231,7 +231,7 @@ export class SyncPaginationError extends Error {
 }
 
 export async function syncOnce(
-  client: SyncClient,
+  client: Pick<SyncClient, "push" | "pull">,
   store: SyncStore,
   options: SyncOnceOptions = {},
 ): Promise<SyncOnceResult> {
@@ -293,6 +293,8 @@ export async function syncOnce(
     hasMore,
   };
 }
+
+export * from "./recovery";
 
 function assertNotCancelled(signal?: CancellationSignal): void {
   if (signal?.aborted) throw new SyncCancelledError();
