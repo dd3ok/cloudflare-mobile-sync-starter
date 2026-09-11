@@ -9,6 +9,7 @@ Run with the pinned pnpm and supported Node (validated with Node 24.18.0):
 ```sh
 pnpm recovery:demo
 pnpm test:recovery
+pnpm test:recovery:connection
 pnpm check
 ```
 
@@ -74,6 +75,26 @@ preservation; stale generation/session rejection; and receipt expiry stability.
 These are behavior and persistence checks, not mocks of the storage interface. Fixtures and fault
 injection helpers are separate from the engine. The demo is an additional end-to-end local run.
 `pnpm test` includes these tests, so the required `pnpm check` runs them automatically.
+
+## Existing account function connection
+
+`account-connection.mjs` now calls the actual Worker `deleteAccountData` and
+`readAccountDeletionReceipt` functions. `connectAccountDeletion(lab)` supplies
+asynchronous `request` and privileged `resume` operations under the same local coordination lock.
+It validates operation IDs with the existing contract before recording intent and reuses
+the existing intent, witness and completion implementation; it does not duplicate
+the Worker's deletion SQL. The small SQLite wrapper supports only the D1 calls used by account.ts.
+
+`pnpm test:recovery:connection` runs nine integration tests through the existing Vitest toolchain
+(which loads the Worker's TypeScript). They cover validated receipts, witness failure before
+deletion, SQL ABORT/IGNORE rollback, lost response/retry with a replacement account, rejected
+authorization/invalid operation IDs, expired receipts and an overlapping call while the first operation awaits.
+Package builds must be available; `pnpm check` builds them before running these tests.
+
+This connects the server-side deletion function in the local experiment, not its HTTP route or
+real authentication adapter. An expired or missing caller receipt is not silently replaced by
+this connection; the existing function rejects that retry and the intent remains for separate
+recovery reconciliation. The original 28 tests still exercise the broader local recovery model.
 
 ## Boundaries that remain unimplemented
 

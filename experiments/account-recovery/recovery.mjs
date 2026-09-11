@@ -218,64 +218,96 @@ export class RecoveryLab {
     });
   }
 
-  requestDeletion({ sessionId, generation, expectedUserId, operationId }) {
-    return this.#locked(() => {
-      identifier(operationId);
-      identifier(expectedUserId);
-      const admitted = this.#admit(sessionId, generation, true);
-      const { session } = admitted;
-      if (
-        session.userId !== expectedUserId ||
-        Date.now() - Date.parse(session.createdAt) > 86_400_000
-      ) {
-        throw new Error("Deletion authorization rejected");
-      }
-      let rows = admitted.rows;
-      let intent = rows.find((row) => row.operation === operationId);
-      if (intent && intent.target !== expectedUserId)
-        throw new Error("Idempotency target mismatch");
-      if (!intent) {
-        if (rows.some((row) => row.target === expectedUserId))
-          throw new Error("Deletion already pending");
-        intent = {
-          seq: rows.length + 1,
-          operation: operationId,
-          target: expectedUserId,
-          accepted_at: new Date().toISOString(),
-          previous: rows.at(-1)?.digest ?? genesis,
-        };
-        const digest = this.#digest(intent);
-        const mac = createHmac("sha256", this.#state().signing_key).update(digest).digest("hex");
-        this.#fault("beforeIntent");
-        this.#history
-          .prepare("INSERT INTO intent VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(
-            intent.seq,
-            intent.operation,
-            intent.target,
-            intent.accepted_at,
-            intent.previous,
-            digest,
-            mac,
-          );
-        this.#fault("afterIntent");
-        rows = this.#verify();
-      }
-      this.#recordWitness(rows);
-      return this.#finish(intent);
-    });
+  #prepareDeletion({ sessionId, generation, expectedUserId, operationId }) {
+    identifier(operationId);
+    identifier(expectedUserId);
+    const admitted = this.#admit(sessionId, generation, true);
+    const { session } = admitted;
+    if (
+      session.userId !== expectedUserId ||
+      Date.now() - Date.parse(session.createdAt) > 86_400_000
+    ) {
+      throw new Error("Deletion authorization rejected");
+    }
+    let rows = admitted.rows;
+    let intent = rows.find((row) => row.operation === operationId);
+    if (intent && intent.target !== expectedUserId) throw new Error("Idempotency target mismatch");
+    if (!intent) {
+      if (rows.some((row) => row.target === expectedUserId))
+        throw new Error("Deletion already pending");
+      intent = {
+        seq: rows.length + 1,
+        operation: operationId,
+        target: expectedUserId,
+        accepted_at: new Date().toISOString(),
+        previous: rows.at(-1)?.digest ?? genesis,
+      };
+      const digest = this.#digest(intent);
+      const mac = createHmac("sha256", this.#state().signing_key).update(digest).digest("hex");
+      this.#fault("beforeIntent");
+      this.#history
+        .prepare("INSERT INTO intent VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(
+          intent.seq,
+          intent.operation,
+          intent.target,
+          intent.accepted_at,
+          intent.previous,
+          digest,
+          mac,
+        );
+      this.#fault("afterIntent");
+      rows = this.#verify();
+    }
+    this.#recordWitness(rows);
+    return intent;
+  }
+
+  requestDeletion(request) {
+    return this.#locked(() => this.#finish(this.#prepareDeletion(request)));
   }
 
   // Internal authority operation, not an unauthenticated public status/deletion endpoint.
   resume(operationId) {
-    return this.#locked(() => {
-      const rows = this.#verify();
-      if (this.#state().fence !== "open") throw new Error("Recovery fenced");
-      const intent = rows.find((row) => row.operation === identifier(operationId));
-      if (!intent) throw new Error("Unknown deletion intent");
-      this.#recordWitness(rows);
-      return this.#finish(intent);
-    });
+    return this.#locked(() => this.#finish(this.#resumeIntent(operationId)));
+  }
+
+  #resumeIntent(operationId) {
+    const rows = this.#verify();
+    if (this.#state().fence !== "open") throw new Error("Recovery fenced");
+    const intent = rows.find((row) => row.operation === identifier(operationId));
+    if (!intent) throw new Error("Unknown deletion intent");
+    this.#recordWitness(rows);
+    return intent;
+  }
+
+  // Local integration only. The supplied commit owns its APP_DB transaction; this lock
+  // stays held across await so another authority process cannot restore beneath it.
+  connectDeletion(commit) {
+    const run = async (prepare) => {
+      this.#coordination.exec("BEGIN IMMEDIATE");
+      try {
+        this.#app.close();
+        this.#app = database(join(this.#directory, "app.sqlite"));
+        const intent = prepare();
+        const outcome = await commit(this.#app, {
+          operationId: intent.operation,
+          userId: intent.target,
+        });
+        this.#fault("afterAppCommit");
+        this.#verifyAbsent(intent.target);
+        const completed = this.#complete(intent);
+        this.#coordination.exec("COMMIT");
+        return { ...completed, outcome };
+      } catch (error) {
+        this.#coordination.exec("ROLLBACK");
+        throw error;
+      }
+    };
+    return {
+      request: (request) => run(() => this.#prepareDeletion(request)),
+      resume: (operationId) => run(() => this.#resumeIntent(operationId)),
+    };
   }
 
   #apply(intent, receipt) {
@@ -313,29 +345,35 @@ export class RecoveryLab {
       }
       this.#app.prepare("DELETE FROM user WHERE id=?").run(intent.target);
       this.#fault("beforeAppCommit");
-      if (this.#app.prepare("SELECT id FROM user WHERE id=?").get(intent.target)) {
-        throw new Error("Deletion target survived");
-      }
-      for (const [table, column] of [
-        ["account", "userId"],
-        ["session", "userId"],
-        ["sync_records", "user_id"],
-        ["sync_changes", "user_id"],
-        ["sync_mutations", "user_id"],
-        ["mobile_auth_handoff", "user_id"],
-      ]) {
-        if (
-          this.#app.prepare(`SELECT 1 FROM ${table} WHERE ${column}=? LIMIT 1`).get(intent.target)
-        ) {
-          throw new Error("Dependent deletion target survived");
-        }
-      }
+      this.#verifyAbsent(intent.target);
     });
     this.#fault("afterAppCommit");
   }
 
+  #verifyAbsent(target) {
+    if (this.#app.prepare("SELECT id FROM user WHERE id=?").get(target)) {
+      throw new Error("Deletion target survived");
+    }
+    for (const [table, column] of [
+      ["account", "userId"],
+      ["session", "userId"],
+      ["sync_records", "user_id"],
+      ["sync_changes", "user_id"],
+      ["sync_mutations", "user_id"],
+      ["mobile_auth_handoff", "user_id"],
+    ]) {
+      if (this.#app.prepare(`SELECT 1 FROM ${table} WHERE ${column}=? LIMIT 1`).get(target)) {
+        throw new Error("Dependent deletion target survived");
+      }
+    }
+  }
+
   #finish(intent) {
     this.#apply(intent, true);
+    return this.#complete(intent);
+  }
+
+  #complete(intent) {
     this.#fault("beforeCompletion");
     this.#history
       .prepare("INSERT OR IGNORE INTO completion VALUES (?, ?)")
