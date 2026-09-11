@@ -98,7 +98,7 @@ export class RecoveryLab {
     try {
       for (const file of files) opened.push(database(join(directory, file)));
       [this.#app, this.#history, this.#witness, this.#coordination] = opened;
-      if (this.#state().scope !== this.#scope) throw new Error("Recovery scope mismatch");
+      this.#state();
       this.#identity(this.#app);
     } catch (error) {
       for (const db of opened) db.close();
@@ -201,7 +201,7 @@ export class RecoveryLab {
     if (!allowPending && rows.some((row) => row.target === session.userId)) {
       throw new Error("Account generation deleted or pending deletion");
     }
-    return session;
+    return { session, rows };
   }
 
   status() {
@@ -222,14 +222,15 @@ export class RecoveryLab {
     return this.#locked(() => {
       identifier(operationId);
       identifier(expectedUserId);
-      const session = this.#admit(sessionId, generation, true);
+      const admitted = this.#admit(sessionId, generation, true);
+      const { session } = admitted;
       if (
         session.userId !== expectedUserId ||
         Date.now() - Date.parse(session.createdAt) > 86_400_000
       ) {
         throw new Error("Deletion authorization rejected");
       }
-      let rows = this.#verify();
+      let rows = admitted.rows;
       let intent = rows.find((row) => row.operation === operationId);
       if (intent && intent.target !== expectedUserId)
         throw new Error("Idempotency target mismatch");
@@ -345,7 +346,7 @@ export class RecoveryLab {
 
   putNote({ sessionId, generation, recordId, text }) {
     return this.#locked(() => {
-      const session = this.#admit(sessionId, generation);
+      const { session } = this.#admit(sessionId, generation);
       const id = identifier(recordId);
       if (typeof text !== "string" || text.length > 4096) throw new Error("Invalid synthetic note");
       const revision =

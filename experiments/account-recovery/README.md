@@ -18,6 +18,19 @@ restores an older application snapshot and reapplies the deletion. The result sh
 remaining control account, zero restored sessions and a changed recovery generation. It never
 opens an existing production database. Generated files remain local and ignored by Git.
 
+## Keep the next changes small
+
+Keep the engine in one module until a concrete second caller needs a separate implementation.
+Do not add a generic storage framework, queue or new dependency for anticipated future needs.
+The four files model distinct commit/failure roles in this local experiment; they are not a
+prescribed four-database production topology. Full-history verification is deliberately bounded
+to small synthetic datasets and must not be copied into a production request path as-is.
+
+Next, validate one account-deletion integration path before adding web deletion, record erasure
+or client recovery. Each change must name its observable outcome and its failure test. Keep the
+existing crash, integrity and new-account protection tests; reduce duplicate implementation,
+not the checks that prevent data loss.
+
 ## Implemented behavior
 
 `RecoveryLab` exposes `requestDeletion`, internal `resume`, `snapshot`, `recoverSnapshot`,
