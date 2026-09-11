@@ -3,6 +3,12 @@
 Design baseline: ADR 0019. No production recovery implementation exists yet. This document fixes
 the intended invariants and delivery sequence; the current v1 runtime remains unchanged.
 
+The first local implementation now exists in
+[`experiments/account-recovery`](../experiments/account-recovery/README.md): persistent account
+intent/witness storage, crash recovery, exact-generation replay, auth invalidation and local
+admission fencing. Its 28 tests cover a bounded synthetic fault model. Record/portal coverage,
+production authority and versioned client integration below remain implementation requirements.
+
 ## Evidence and scope
 
 `account.ts` stores caller receipts in APP_DB for seven days. Native deletion in `app.ts` and web
