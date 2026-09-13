@@ -1,8 +1,27 @@
 # Record incarnation: bounded implementation design
 
-Status: design only, 2026-09-13. Implements the next step of [ADR 0020](./adr/0020-explicit-record-incarnation.md)
-when its acceptance cases pass. Existing v1, experimental v2, deployment locks and migrations
-remain unchanged. This document specifies required behavior, not evidence that it already works.
+Status: schema slice implemented, 2026-09-13; SQL, replay and client integration remain pending.
+This follows [ADR 0020](./adr/0020-explicit-record-incarnation.md). Existing v1, experimental v2,
+deployment locks and migrations remain unchanged. The behavior below remains required unless
+explicitly identified as locally tested.
+
+The opt-in `@cloudflare-mobile-sync/api-contract/recovery-records` entry point now defines strict
+single-command apply and pull envelopes, explicit create/update/erase, incarnation-bearing heads
+and payload-free pending/mismatch/erased outcomes. Its 14 tests cover malformed inputs, protocol
+separation, ownership-field injection, revision overflow, JSON limits and pull-page structure.
+Initial collection coverage is exactly `notes-v1`. Required pull fields are numeric cursor/limit
+and that collection; they are neither coerced nor defaulted. Active records may contain JSON null;
+erased records require null. With `M = Number.MAX_SAFE_INTEGER`, update/recreation preconditions
+stop at `M - 2`, live heads at `M - 1`, and erased heads at `M`. This leaves one revision for
+deletion. A final erased head remains readable but cannot be recreated at that key.
+The future writer must separately reserve change-cursor and storage capacity for erasure;
+schema validation cannot enforce those database-wide capacity conditions.
+
+Schema validation is not authorization or replay protection. The future module must verify that
+the context belongs to the session, the supplied incarnation/precondition matches stored state,
+and operation/target/context in each response match the request. Pull must additionally match
+the requested cursor, limit and collection. Structurally valid forged or stale identities are
+not proven safe by parsing. The existing transport's erasure coverage rejection remains in place.
 
 ## Current gap and smallest scope
 
@@ -12,6 +31,9 @@ incarnation. `experiments/account-recovery/sync-connection.mjs` permits syntheti
 and rejects erasure coverage. Its SQL puts do not assign the lab's separate record identity.
 `erasure.mjs` compacts by revision; that is safe only within its tested synthetic monotonic model.
 Do not remove the coverage rejection merely because a request gains an incarnation field.
+The existing lab erasure action also accepts fewer record-ID characters than `recordIdSchema`.
+Before connecting writes, make the ledger representation round-trip every ID accepted by this
+contract, including punctuation; creating a record that its erasure path cannot address is forbidden.
 
 Start with synthetic `notes-v1`, ordinary create/update/delete and the existing durable SQLite
 test store. Add no production route, authentication adapter, provider resource or published
@@ -129,7 +151,8 @@ cases pass. Do not generalize the fixture's `lineageId === incarnation` rule to 
 
 ## Risk checks and acceptance
 
-These tests are required before expanding coverage; none is claimed completed by this design.
+These integration tests are required before expanding coverage. The completed schema tests cover
+only input/output structure; they do not complete any row's SQL-effect or restoration guarantee.
 
 | Scenario | Required observation |
 | --- | --- |
@@ -144,6 +167,7 @@ These tests are required before expanding coverage; none is claimed completed by
 | Generation/account changes during request or response | No cross-account effect; epoch check preserves newer session state |
 | Client reopen/upgrade/downgrade, edits during in-flight create | Immutable retries, no inferred incarnation, preserved drafts/quarantine |
 | Unknown collection/marker/version, forged identity, exhausted revision | Rejection before SQL effect; no v1 fallback or false erasure coverage |
+| Valid record IDs containing punctuation or at maximum length | Creation, receipt lookup, erasure and replay identify exactly the same record |
 | Combined account/record/request replay | Account deletion dominates; unrelated accounts and request retention unchanged |
 
 Use real disposable SQLite and actual SQL effects for the joined test, plus crash tests at the
@@ -153,7 +177,7 @@ real provider authentication or physical-device behavior.
 
 ## Small delivery steps
 
-1. Add strict isolated record schemas and negative cases only. No route or coverage change.
+1. Completed locally: strict isolated record schemas and 14 contract tests. No route or coverage change.
 2. Add local create/update identity and idempotency, then ordinary erase/recreate through the
    witnessed path. Test crashes, receipts and restoration before enabling local pull coverage.
 3. Connect durable client state and the local record transport; test quarantine and retry flow
