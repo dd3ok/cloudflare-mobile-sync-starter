@@ -1,7 +1,7 @@
 # Record incarnation: bounded implementation design
 
-Status: schemas and local record SQL/replay implemented, 2026-09-13; durable client integration,
-retained markers and production adapters remain pending.
+Status: schemas, local record SQL/replay and portable durable client integration implemented,
+2026-09-14; retained markers, physical host adapters and production integration remain pending.
 This follows [ADR 0020](./adr/0020-explicit-record-incarnation.md). Existing v1, experimental v2,
 deployment locks and migrations remain unchanged. The behavior below remains required unless
 explicitly identified as locally tested.
@@ -20,8 +20,9 @@ storage-capacity planning remains pending; schema validation cannot enforce data
 
 Schema validation is not authorization or replay protection. The local module checks the selected
 synthetic session, exact context, stored incarnation and precondition under the lab lock. It
-bounds pull by account, collection, cursor and limit. Production authentication and durable client
-response correlation remain pending. The existing v2 transport's coverage rejection stays in place.
+bounds pull by account, collection, cursor and limit. The portable client correlates responses in
+the separate record protocol. Production authentication remains pending; the existing v2
+transport's coverage rejection stays in place.
 
 ## Completed local record slice
 
@@ -58,7 +59,55 @@ assertions concern logical SQL contents and replay, not physical overwriting of 
 Validation for this slice: full `pnpm check` passed on Node 24.18.0 (291 tests, typecheck,
 lint, builds and secret scan). The 36 new record tests also passed on Node 22.16.0.
 
-## Current gap and smallest scope
+## Completed portable client slice
+
+The separate `@cloudflare-mobile-sync/client-core/recovery-records` export provides
+`createRecordSyncState`, `parseRecordSyncState`, `activateRecordSession`, `suspendRecordSync`,
+`enqueueRecordCommand` and `syncRecordOnce`. Its port takes the same context/apply/pull envelopes
+as the local record module. It introduces no HTTP routes, dependencies or changes to v1/v2 types.
+The existing client ESM links now include `.js` so the compiled opt-in subpath loads in Node.
+
+One call checks context before selecting uploads, persists an immutable command's attempted flag,
+attempts at most one command, then fetches at most one page. A `pending` erase returns without a
+pull or retry loop; the host owns retry scheduling/backoff. Ambiguous failures and cancellation
+leave the same operation ID pending. Only authoritative context/auth failures quarantine the whole
+view; coverage, witness and network failures retain it. A stale operation's response cannot alter
+or quarantine a later session, including fresh activation of the same account.
+
+The host supplies atomic, serialized durable transactions and calls `parseRecordSyncState` on load
+and before commit. `record-sync-1` persists context, epoch, command history, records, conflicts,
+cursor, retired identities, per-key watermarks and quarantine. Retired identities and watermarks
+contain no payload; they prevent delayed active responses from resurrecting erased data while a
+payload-free acknowledgment is waiting for its authoritative pull marker. Same-cursor responses
+must agree with cached content. Unknown formats and inconsistent active identities fail without
+rewriting the store. The optional explicit legacy JSON import preserves the original bytes in
+`legacyArchive`; it does not upgrade or activate the legacy queue. Use a separate store key/file
+for this opt-in format so older v2 hosts cannot read it as their unversioned state.
+
+Keep one immutable command per key in flight; further edits remain in host-owned drafts until
+the server identity is known. Obsolete commands and conflicts are quarantined for host review,
+never turned into a create. Quarantine is local preservation, not secure deletion of offline
+copies. There is no automatic garbage collection of command IDs, retired identities or quarantine;
+storage limits and any later retirement policy must preserve these fences.
+
+The joined `record-client-connection.test.mjs` tests use the actual local record server and a
+separate persistent SQLite client file. Its test-only adapter translates exact session/context
+errors to `RecoveryRequiredError`; it is not a shipped authentication or mobile storage adapter.
+The 50 cases cover response loss/reopen, create/update/erase/recreate, snapshot restore, account
+isolation, delayed responses and handshakes, concurrent retry/pull, pending erasure, conflict
+retirement, malformed envelopes/pages, pagination, cancellation, version/corruption rejection and
+preserved drafts. Existing server process-exit tests remain part of the full check; client tests
+reopen the real SQLite file and simulate delayed/lost responses rather than claiming device crashes.
+One regression first failed when a concurrent pull erased a just-created incarnation before its
+accepted response arrived: the command disappeared instead of reaching quarantine. The client now
+preserves that command for review while retaining the erased head; the regression passes.
+
+Validation for the client slice: full `pnpm check` passed on Node 24.18.0 (341 tests,
+typecheck, lint, Worker dry-run, Expo web export and secret scan). All 50 new joined tests also
+passed on Node 22.16.0. A compiled package-export probe passed on both versions and verified
+that the new API is available only through its opt-in subpath. `git diff --check` passed.
+
+## Existing protocol gap and scope boundary
 
 `packages/api-contract/src/index.ts` wraps v1 mutations and records in a recovery context.
 `packages/client-core/src/recovery.ts` checks generation and client epoch, but has no record
@@ -187,8 +236,9 @@ cases pass. Do not generalize the fixture's `lineageId === incarnation` rule to 
 ## Risk checks and acceptance
 
 These cases remain the expansion criteria. Local record tests now cover SQL, retries, races and
-ordinary-erasure replay described above; durable client transitions and retained-marker behavior
-are still pending. None of these local cases establishes production authority or device evidence.
+ordinary-erasure replay described above; the joined client tests cover durable transitions.
+Retained-marker behavior remains pending. None of these local cases establishes production
+authority or device evidence.
 
 | Scenario | Required observation |
 | --- | --- |
@@ -216,8 +266,8 @@ real provider authentication or physical-device behavior.
 1. Completed locally: strict isolated record schemas and 14 contract tests. No route or coverage change.
 2. Completed locally: create/update identity and idempotency, ordinary erase/recreate through
    witnessed history, local pull, process-exit/restore tests and old-writer exclusion.
-3. Connect durable client state and the local record transport; test quarantine and retry flow
-   end to end. Keep current v2 intact rather than overloading its v1 inner types.
+3. Completed locally: separate durable record-client state and local transport connection, with
+   quarantine, immutable retry and stale-response tests against real SQLite. Current v2 stays intact.
 4. Add retained-marker support only after its independent lineage and authorization tests pass.
 5. Separately design additive production migration/backfill, exact indexes and query budgets,
    authority serialization, old-writer exclusion and host upgrade. Existing rows need a covered

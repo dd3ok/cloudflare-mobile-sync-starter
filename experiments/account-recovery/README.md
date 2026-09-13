@@ -32,6 +32,13 @@ behavior tests. Each further change must name its observable outcome and failure
 existing crash, integrity and new-account protection tests; reduce duplicate implementation,
 not the checks that prevent data loss.
 
+The opt-in record client (`client-core/recovery-records`) is connected to `connectRecords` by the
+test-only `record-client-connection.test.mjs` adapter. Its 50 tests use a separate real SQLite
+client file, immutable commands and explicit format validation to check reopen/retry, quarantine,
+restore, delayed responses and preserved drafts. The host owns the production durable store and
+authenticated port. One call attempts one command and one page; pending erasures require host
+backoff. See [the record protocol status](../../docs/RECOVERY_RECORD_PROTOCOL.md).
+
 ## Implemented behavior
 
 `RecoveryLab` exposes `requestDeletion`, internal `resume`, `snapshot`, `recoverSnapshot`,

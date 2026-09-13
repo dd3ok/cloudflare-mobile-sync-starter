@@ -19,7 +19,7 @@ import {
   SyncCancelledError,
   type SyncOnceOptions,
   syncOnce,
-} from "./index";
+} from "./index.js";
 
 export class RecoveryRequiredError extends Error {
   constructor() {

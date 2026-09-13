@@ -1,7 +1,8 @@
 # ADR 0020: Require explicit record incarnation for recreation
 
-Status: local implementation direction, 2026-09-13. Isolated schemas and synthetic SQL/replay
-are implemented; durable client integration, retained markers and deployment remain gated.
+Status: local implementation direction, 2026-09-14. Isolated schemas, synthetic SQL/replay and
+portable durable client integration are implemented; retained markers, physical host integration
+and deployment remain gated.
 
 An old offline put and an intentional same-ID recreation are indistinguishable in v1 and the
 current experimental v2 envelope. The next record protocol will separate creation from update:

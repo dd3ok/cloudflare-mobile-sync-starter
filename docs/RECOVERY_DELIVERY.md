@@ -4,15 +4,15 @@ This plan tracks the complete follow-up to ADR 0019. It does not authorize a dep
 The existing v1 Worker remains unchanged and must stay closed after an APP_DB restore.
 Completion of local experiments is not completion of this plan.
 
-## Implementation status, 2026-09-13
+## Implementation status, 2026-09-14
 
 | Area | Implemented and locally tested | Still required for production |
 | --- | --- | --- |
 | Account connection | Actual account.ts, process-exit recovery at eight boundaries, expired-receipt internal reconciliation | Authenticated native/web pending protocol |
 | Erasure replay | Shared witnessed account/record/request-detail history; strict synthetic marker; independent request snapshots | Reviewed production incarnation migration/assignment and actual portal wiring |
-| Client | Explicit v2 schemas/transport, durable-state orchestration, quarantine and response fences | Physical host adapter and incarnation-aware writes |
+| Client | Explicit v2 schemas/transport plus isolated incarnation-aware durable orchestration, immutable commands, quarantine and response fences | Physical host adapter, bounded storage policy and authenticated production transport |
 | Sync connection | Actual Worker note put/pull SQL under the lab lock, stale context rejection; durable client queue stays quarantined across restore, reopen and fresh sync | Production authority and mounted authenticated HTTP routes |
-| Record protocol | Separate local create/update/erase/recreate SQL, scoped immutable receipts, witnessed incarnation replay and local pull; 36 new tests | Durable record-client orchestration, retained markers and production migration/authority |
+| Record protocol | Separate local create/update/erase/recreate SQL, scoped immutable receipts, witnessed incarnation replay and local pull; 36 server tests plus 50 joined durable-client tests | Retained markers and production migration/authority |
 | Deployment | Interfaces, failure matrix and release sequence below | Exact target, independent custody, approved plan, remote rehearsal and signed-device evidence |
 
 The lab intentionally returns an unsupported-coverage error for record erasures over its sync
@@ -65,8 +65,8 @@ Until these pass against the actual authority adapter, HTTP integration must rem
 
 The next local step is specified in [the record protocol design](./RECOVERY_RECORD_PROTOCOL.md)
 and proposed [ADR 0020](./adr/0020-explicit-record-incarnation.md). The isolated record schemas and
-14 contract tests and the local record SQL/replay slice with 36 tests are implemented. Durable
-record-client, retained-marker and production acceptance remain pending.
+14 contract tests, the local record SQL/replay slice with 36 tests and the joined durable client
+slice with 50 tests are implemented. Retained-marker and production acceptance remain pending.
 
 Add an append-only migration after 0008 when the production protocol is ready. Maintain a
 server-owned record incarnation for `(account generation, collection, record ID)`, plus the
@@ -132,6 +132,14 @@ instance isolation, restore between handshake and push, stale push/pull/retained
 cancellation, malformed responses, conflict preservation, local-only data survival, fresh-session
 activation at cursor zero, and reject-only behavior on v1. Physical-device application of the
 store adapter is a separate product task; a test SQLite adapter is not a shipped mobile adapter.
+
+The separate `recovery-v2-records-1` client slice now covers ordinary record identities through
+the local context/apply/pull port. `record-sync-1` uses a separate persisted store; explicit legacy
+import archives bytes without activating them. It attempts one immutable command and one pull
+page per call, preserves pending erasures across reopen and retires only obsolete incarnation
+work. Host drafts are independent. The 50 joined tests exercise real client/server SQLite,
+including restore, delayed responses, immutable retries, malformed results and unknown formats.
+Retained-marker, physical-device storage and production HTTP/auth acceptance are still separate.
 
 ## 6. Production handoff and release
 

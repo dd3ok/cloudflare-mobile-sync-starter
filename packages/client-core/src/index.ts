@@ -294,7 +294,7 @@ export async function syncOnce(
   };
 }
 
-export * from "./recovery";
+export * from "./recovery.js";
 
 function assertNotCancelled(signal?: CancellationSignal): void {
   if (signal?.aborted) throw new SyncCancelledError();
