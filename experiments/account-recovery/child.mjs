@@ -21,6 +21,10 @@ try {
     lab.eraseRecord(JSON.parse(value));
   } else if (operation === "purge-request") {
     lab.purgeRequest(JSON.parse(value));
+  } else if (operation === "record-command") {
+    process.stdout.write(
+      JSON.stringify(lab.connectRecords("session-old").apply(JSON.parse(value))),
+    );
   } else {
     throw new Error("Unknown synthetic child action");
   }

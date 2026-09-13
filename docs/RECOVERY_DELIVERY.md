@@ -12,6 +12,7 @@ Completion of local experiments is not completion of this plan.
 | Erasure replay | Shared witnessed account/record/request-detail history; strict synthetic marker; independent request snapshots | Reviewed production incarnation migration/assignment and actual portal wiring |
 | Client | Explicit v2 schemas/transport, durable-state orchestration, quarantine and response fences | Physical host adapter and incarnation-aware writes |
 | Sync connection | Actual Worker note put/pull SQL under the lab lock, stale context rejection; durable client queue stays quarantined across restore, reopen and fresh sync | Production authority and mounted authenticated HTTP routes |
+| Record protocol | Separate local create/update/erase/recreate SQL, scoped immutable receipts, witnessed incarnation replay and local pull; 36 new tests | Durable record-client orchestration, retained markers and production migration/authority |
 | Deployment | Interfaces, failure matrix and release sequence below | Exact target, independent custody, approved plan, remote rehearsal and signed-device evidence |
 
 The lab intentionally returns an unsupported-coverage error for record erasures over its sync
@@ -64,7 +65,8 @@ Until these pass against the actual authority adapter, HTTP integration must rem
 
 The next local step is specified in [the record protocol design](./RECOVERY_RECORD_PROTOCOL.md)
 and proposed [ADR 0020](./adr/0020-explicit-record-incarnation.md). The isolated record schemas and
-14 contract tests are implemented; the SQL, replay and client acceptance matrix remains pending.
+14 contract tests and the local record SQL/replay slice with 36 tests are implemented. Durable
+record-client, retained-marker and production acceptance remain pending.
 
 Add an append-only migration after 0008 when the production protocol is ready. Maintain a
 server-owned record incarnation for `(account generation, collection, record ID)`, plus the

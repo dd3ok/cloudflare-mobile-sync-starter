@@ -1,6 +1,7 @@
 # Record incarnation: bounded implementation design
 
-Status: schema slice implemented, 2026-09-13; SQL, replay and client integration remain pending.
+Status: schemas and local record SQL/replay implemented, 2026-09-13; durable client integration,
+retained markers and production adapters remain pending.
 This follows [ADR 0020](./adr/0020-explicit-record-incarnation.md). Existing v1, experimental v2,
 deployment locks and migrations remain unchanged. The behavior below remains required unless
 explicitly identified as locally tested.
@@ -14,14 +15,48 @@ and that collection; they are neither coerced nor defaulted. Active records may 
 erased records require null. With `M = Number.MAX_SAFE_INTEGER`, update/recreation preconditions
 stop at `M - 2`, live heads at `M - 1`, and erased heads at `M`. This leaves one revision for
 deletion. A final erased head remains readable but cannot be recreated at that key.
-The future writer must separately reserve change-cursor and storage capacity for erasure;
-schema validation cannot enforce those database-wide capacity conditions.
+The local writer also reserves one future change cursor for every live record. Production
+storage-capacity planning remains pending; schema validation cannot enforce database-wide limits.
 
-Schema validation is not authorization or replay protection. The future module must verify that
-the context belongs to the session, the supplied incarnation/precondition matches stored state,
-and operation/target/context in each response match the request. Pull must additionally match
-the requested cursor, limit and collection. Structurally valid forged or stale identities are
-not proven safe by parsing. The existing transport's erasure coverage rejection remains in place.
+Schema validation is not authorization or replay protection. The local module checks the selected
+synthetic session, exact context, stored incarnation and precondition under the lab lock. It
+bounds pull by account, collection, cursor and limit. Production authentication and durable client
+response correlation remain pending. The existing v2 transport's coverage rejection stays in place.
+
+## Completed local record slice
+
+`RecoveryLab.connectRecords(sessionId)` exposes `context()`, `apply({context,command})` and
+`pull({context,query})`. Session selection is privileged synthetic setup, not real authentication.
+The `record-store.mjs` implementation owns five APP_DB tables: current heads, changes, receipts,
+lifetime ancestry and cursor watermarks. They are created only in new disposable labs; an older
+lab is never silently upgraded. Existing signed snapshot/hash verification and the five-file
+recovery layout are reused. No published migration or Worker SQL implementation was changed.
+
+Create/update atomically save the server-assigned incarnation, payload, change and receipt.
+An active retry compares canonical JSON including payload. Erasure scrubs command and result
+payloads in receipts; after scrubbing, changed non-content parameters still fail but a payload
+change on the same erased request can only return `erased`, never execute again.
+Erasure actions bind the complete payload-free erase command, creation revision and predecessor
+in the existing witnessed history. `erase` returns `erased` after verified application and
+completion, or `pending` after a durable intent whose processing was interrupted. Reads/writes
+are conservatively fenced across the local record module while any record erasure is pending.
+The exact request or internal `resume` can reconcile it; expired authentication is not renewed.
+
+Replay reconstructs missing erased heads in lifetime order, preserves proven descendants and
+scrubs only the erased incarnation. Every active receipt/SQL change is checked against coverage
+before being served. Account deletion cascades through all five tables. Old `putNote`/v2 SQL and
+the new store cannot be mixed for one account. The new action discriminator accepts the same
+punctuation/length limits as the new contract without widening legacy erasure actions.
+
+The 36 new SQLite tests cover lost responses and actual process exits during create/update,
+eight erasure boundaries, four restore boundaries, two-process create/recreate and update/erase
+races, repeated lifetime replay, restore undo, isolation, immutable retries, suppressed SQL
+effects, missing coverage, expired-session reconciliation and capacity limits. A repeated-lifetime
+restore regression failed before the ancestor-advancement fix and passed afterward. Erasure
+assertions concern logical SQL contents and replay, not physical overwriting of SQLite pages.
+
+Validation for this slice: full `pnpm check` passed on Node 24.18.0 (291 tests, typecheck,
+lint, builds and secret scan). The 36 new record tests also passed on Node 22.16.0.
 
 ## Current gap and smallest scope
 
@@ -31,9 +66,9 @@ incarnation. `experiments/account-recovery/sync-connection.mjs` permits syntheti
 and rejects erasure coverage. Its SQL puts do not assign the lab's separate record identity.
 `erasure.mjs` compacts by revision; that is safe only within its tested synthetic monotonic model.
 Do not remove the coverage rejection merely because a request gains an incarnation field.
-The existing lab erasure action also accepts fewer record-ID characters than `recordIdSchema`.
-Before connecting writes, make the ledger representation round-trip every ID accepted by this
-contract, including punctuation; creating a record that its erasure path cannot address is forbidden.
+The legacy lab erasure action accepts fewer record-ID characters than `recordIdSchema`; the new
+`record-incarnation` action resolves this for the separate local record store. Legacy mixed writes
+remain rejected rather than trying to infer a shared baseline.
 
 Start with synthetic `notes-v1`, ordinary create/update/delete and the existing durable SQLite
 test store. Add no production route, authentication adapter, provider resource or published
@@ -151,8 +186,9 @@ cases pass. Do not generalize the fixture's `lineageId === incarnation` rule to 
 
 ## Risk checks and acceptance
 
-These integration tests are required before expanding coverage. The completed schema tests cover
-only input/output structure; they do not complete any row's SQL-effect or restoration guarantee.
+These cases remain the expansion criteria. Local record tests now cover SQL, retries, races and
+ordinary-erasure replay described above; durable client transitions and retained-marker behavior
+are still pending. None of these local cases establishes production authority or device evidence.
 
 | Scenario | Required observation |
 | --- | --- |
@@ -178,8 +214,8 @@ real provider authentication or physical-device behavior.
 ## Small delivery steps
 
 1. Completed locally: strict isolated record schemas and 14 contract tests. No route or coverage change.
-2. Add local create/update identity and idempotency, then ordinary erase/recreate through the
-   witnessed path. Test crashes, receipts and restoration before enabling local pull coverage.
+2. Completed locally: create/update identity and idempotency, ordinary erase/recreate through
+   witnessed history, local pull, process-exit/restore tests and old-writer exclusion.
 3. Connect durable client state and the local record transport; test quarantine and retry flow
    end to end. Keep current v2 intact rather than overloading its v1 inner types.
 4. Add retained-marker support only after its independent lineage and authorization tests pass.

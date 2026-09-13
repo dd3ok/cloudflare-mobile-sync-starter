@@ -3,7 +3,24 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import {
+  recordApplyRequestSchema,
+  recordApplyResponseSchema,
+  recordPullRequestSchema,
+  recordPullResponseSchema,
+  recordRecoveryContextSchema,
+} from "../../packages/api-contract/dist/recovery-records.js";
 import { applyRecordErasure, applyRequestErasure, erasureAction } from "./erasure.mjs";
+import {
+  applyIncarnationErasure,
+  assertRecordIsolation,
+  createRecordStore,
+  prepareRecordCommand,
+  pullRecordChanges,
+  recordStoreUsed,
+  verifyRecordAccountAbsent,
+  verifyRecordErasure,
+} from "./record-store.mjs";
 
 const genesis = "0".repeat(64);
 const ttl = 7 * 24 * 60 * 60 * 1000;
@@ -64,6 +81,7 @@ export function createRecoveryLab(directory, scope) {
       user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
       collection TEXT NOT NULL, record_id TEXT NOT NULL, incarnation TEXT NOT NULL,
       PRIMARY KEY(user_id,collection,record_id)) STRICT`);
+    createRecordStore(app);
     const requestMigrations = new URL("../../apps/worker/request-migrations/", import.meta.url);
     for (const file of readdirSync(requestMigrations)
       .filter((name) => name.endsWith(".sql"))
@@ -331,6 +349,7 @@ export class RecoveryLab {
   withRecoveryContext(sessionId, context, effect) {
     return this.#lockedAsync(async () => {
       const actual = this.#context(sessionId, context?.recoveryGeneration);
+      this.#rejectRecordProtocol(actual.accountGeneration);
       if (Object.keys(actual).some((key) => actual[key] !== context?.[key])) {
         throw new Error("Recovery fenced");
       }
@@ -344,6 +363,136 @@ export class RecoveryLab {
       }
       return { context: actual, response: await effect(this.#app, actual.accountGeneration) };
     });
+  }
+
+  #rejectRecordProtocol(userId) {
+    if (
+      recordStoreUsed(this.#app, userId) ||
+      this.#verify().some(
+        (row) => row.target === userId && erasureAction(row.action).kind === "record-incarnation",
+      )
+    ) {
+      throw new Error("Record incarnation transport coverage required");
+    }
+  }
+
+  #recordContext(sessionId, expected) {
+    const { session, rows } = this.#admit(
+      sessionId,
+      expected?.recoveryGeneration ?? this.#state().generation,
+      true,
+    );
+    if (
+      rows.some(
+        (row) =>
+          row.target === session.userId &&
+          ["account", "record"].includes(erasureAction(row.action).kind),
+      )
+    )
+      throw new Error("Record account or baseline coverage required");
+    const [instanceId, databaseLineage] = JSON.parse(this.#scope);
+    const actual = recordRecoveryContextSchema.parse({
+      protocol: "recovery-v2-records-1",
+      instanceId,
+      databaseLineage,
+      accountGeneration: session.userId,
+      recoveryGeneration: this.#state().generation,
+    });
+    if (expected && Object.keys(actual).some((name) => actual[name] !== expected[name]))
+      throw new Error("Recovery fenced");
+    assertRecordIsolation(this.#app, session.userId);
+    return { actual, rows };
+  }
+
+  #recordGate(rows, retryOperation) {
+    for (const row of rows) {
+      const action = erasureAction(row.action);
+      if (action.kind !== "record-incarnation") continue;
+      const completed = this.#history
+        .prepare("SELECT 1 FROM completion WHERE operation=?")
+        .get(row.operation);
+      if (!completed) {
+        if (row.operation !== retryOperation) throw new Error("Record erasure pending");
+      } else verifyRecordErasure(this.#app, row, action);
+    }
+    if (this.#state().seq !== rows.length && !retryOperation)
+      throw new Error("Unwitnessed recovery intent");
+  }
+
+  // Synthetic session selection, with no production HTTP/auth adapter or raw SQL callback.
+  connectRecords(sessionId) {
+    return {
+      context: () => this.#locked(() => this.#recordContext(sessionId).actual),
+      apply: (input) => {
+        const request = recordApplyRequestSchema.parse(input);
+        return this.#locked(() => {
+          const { actual, rows } = this.#recordContext(sessionId, request.context);
+          const { command } = request;
+          const operation = `record-${hash(JSON.stringify([actual.accountGeneration, command.operationId]))}`;
+          const prior = rows.find((row) => row.operation === operation);
+          if (
+            prior &&
+            (erasureAction(prior.action).kind !== "record-incarnation" ||
+              JSON.stringify(erasureAction(prior.action).command) !== JSON.stringify(command))
+          )
+            throw new Error("Record operation ID reused");
+          this.#recordGate(rows, prior ? operation : undefined);
+          let prepared;
+          if (!prior) {
+            prepared = transaction(this.#app, () => {
+              const value = prepareRecordCommand(this.#app, actual.accountGeneration, command);
+              this.#fault("beforeRecordCommit");
+              return value;
+            });
+            this.#fault("afterRecordCommit");
+            if (prepared.result)
+              return recordApplyResponseSchema.parse({ context: actual, result: prepared.result });
+          }
+          try {
+            const intent = this.#appendErasure(
+              actual.accountGeneration,
+              operation,
+              prior ? erasureAction(prior.action) : prepared.action,
+            );
+            this.#finish(intent);
+          } catch (error) {
+            // Only a verified durable matching intent permits a pending acknowledgment.
+            if (!this.#verify().some((row) => row.operation === operation)) throw error;
+            return recordApplyResponseSchema.parse({
+              context: actual,
+              result: {
+                operationId: command.operationId,
+                collection: command.collection,
+                recordId: command.recordId,
+                incarnation: command.incarnation,
+                status: "pending",
+              },
+            });
+          }
+          return recordApplyResponseSchema.parse({
+            context: actual,
+            result: {
+              operationId: command.operationId,
+              collection: command.collection,
+              recordId: command.recordId,
+              incarnation: command.incarnation,
+              status: "erased",
+            },
+          });
+        });
+      },
+      pull: (input) => {
+        const request = recordPullRequestSchema.parse(input);
+        return this.#locked(() => {
+          const { actual, rows } = this.#recordContext(sessionId, request.context);
+          this.#recordGate(rows);
+          return recordPullResponseSchema.parse({
+            context: actual,
+            response: pullRecordChanges(this.#app, actual.accountGeneration, request.query),
+          });
+        });
+      },
+    };
   }
 
   connectDeletion(commit) {
@@ -371,9 +520,12 @@ export class RecoveryLab {
   #apply(intent, receipt) {
     const action = erasureAction(intent.action);
     if (action.kind !== "account") {
-      const db = action.kind === "record" ? this.#app : this.#requests;
+      const db = ["record", "record-incarnation"].includes(action.kind)
+        ? this.#app
+        : this.#requests;
       transaction(db, () => {
-        if (action.kind === "record") applyRecordErasure(db, intent, action);
+        if (action.kind === "record-incarnation") applyIncarnationErasure(db, intent, action);
+        else if (action.kind === "record") applyRecordErasure(db, intent, action);
         else applyRequestErasure(db, intent, action);
         this.#fault("beforeAppCommit");
       });
@@ -420,6 +572,7 @@ export class RecoveryLab {
   }
 
   #verifyAbsent(target) {
+    verifyRecordAccountAbsent(this.#app, target);
     if (this.#app.prepare("SELECT id FROM user WHERE id=?").get(target)) {
       throw new Error("Deletion target survived");
     }
@@ -456,6 +609,7 @@ export class RecoveryLab {
     return this.#locked(() =>
       transaction(this.#app, () => {
         const { session } = this.#admit(sessionId, generation);
+        this.#rejectRecordProtocol(session.userId);
         const id = identifier(recordId);
         const priorIdentity = this.#app
           .prepare(
@@ -555,6 +709,7 @@ export class RecoveryLab {
   }) {
     return this.#locked(() => {
       const { session, rows } = this.#admit(sessionId, generation);
+      this.#rejectRecordProtocol(session.userId);
       if (session.userId !== expectedUserId) throw new Error("Deletion authorization rejected");
       const action = erasureAction({
         kind: "record",
@@ -701,7 +856,10 @@ export class RecoveryLab {
       }
       this.#identity(this.#requests);
       this.#fault("afterSnapshotRestore");
-      for (const row of rows) this.#apply(row, false);
+      for (const row of rows) {
+        this.#apply(row, false);
+        if (erasureAction(row.action).kind === "record-incarnation") this.#complete(row);
+      }
       transaction(this.#app, () => {
         for (const table of [
           "session",

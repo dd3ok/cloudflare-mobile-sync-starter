@@ -1,10 +1,12 @@
 import { retainedLineageTombstoneSchema } from "../../packages/api-contract/dist/index.js";
+import { parseRecordErasure } from "./record-store.mjs";
 
 const id = (value) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 
 // Payload-free erasure instructions only. This is a new synthetic baseline, not a v1 migration.
 export function erasureAction(value) {
   const action = typeof value === "string" ? JSON.parse(value) : value;
+  if (action?.kind === "record-incarnation") return parseRecordErasure(action);
   const keys = Object.keys(action ?? {})
     .sort()
     .join(",");

@@ -18,7 +18,7 @@
     "security:secrets": "node scripts/check-secrets.mjs",
     "test": "pnpm run test:preflight && pnpm run test:recovery && pnpm run test:recovery:connection && pnpm -r --if-present test",
     "test:recovery:connection": "vitest run --config experiments/account-recovery/vitest.config.mjs",
-    "test:recovery": "node --test experiments/account-recovery/recovery.test.mjs experiments/account-recovery/erasure.test.mjs",
+    "test:recovery": "node --test experiments/account-recovery/recovery.test.mjs experiments/account-recovery/erasure.test.mjs experiments/account-recovery/record-store.test.mjs",
     "recovery:demo": "node experiments/account-recovery/demo.mjs",
     "test:preflight": "node --test scripts/preflight-worker-config.test.mjs scripts/secret-patterns.test.mjs",
     "typecheck": "pnpm build:packages && pnpm -r --if-present typecheck"
