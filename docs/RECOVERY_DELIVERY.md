@@ -4,14 +4,14 @@ This plan tracks the complete follow-up to ADR 0019. It does not authorize a dep
 The existing v1 Worker remains unchanged and must stay closed after an APP_DB restore.
 Completion of local experiments is not completion of this plan.
 
-## Implementation status, 2026-09-12
+## Implementation status, 2026-09-13
 
 | Area | Implemented and locally tested | Still required for production |
 | --- | --- | --- |
 | Account connection | Actual account.ts, process-exit recovery at eight boundaries, expired-receipt internal reconciliation | Authenticated native/web pending protocol |
 | Erasure replay | Shared witnessed account/record/request-detail history; strict synthetic marker; independent request snapshots | Reviewed production incarnation migration/assignment and actual portal wiring |
 | Client | Explicit v2 schemas/transport, durable-state orchestration, quarantine and response fences | Physical host adapter and incarnation-aware writes |
-| Sync connection | Actual Worker note put/pull SQL under the lab lock, stale context rejection | Production authority and mounted authenticated HTTP routes |
+| Sync connection | Actual Worker note put/pull SQL under the lab lock, stale context rejection; durable client queue stays quarantined across restore, reopen and fresh sync | Production authority and mounted authenticated HTTP routes |
 | Deployment | Interfaces, failure matrix and release sequence below | Exact target, independent custody, approved plan, remote rehearsal and signed-device evidence |
 
 The lab intentionally returns an unsupported-coverage error for record erasures over its sync
