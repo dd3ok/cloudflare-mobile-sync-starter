@@ -1,0 +1,22 @@
+# ADR 0020: Require explicit record incarnation for recreation
+
+Status: proposed implementation design, 2026-09-13. No runtime or deployment change.
+
+An old offline put and an intentional same-ID recreation are indistinguishable in v1 and the
+current experimental v2 envelope. The next record protocol will separate creation from update:
+the server assigns the Record Incarnation, and recreation must name the completed erased
+incarnation it replaces. Updates, deletes, changes and receipts carry the exact incarnation.
+Missing identity never means permission to create or to infer a replacement.
+
+Adding only a client-generated UUID would let stale work bypass erasure. Forbidding all ID reuse
+would be simpler, but conflicts with the recovery plan's explicit recreation requirement. A
+conditional create command adds one branch while preserving intentional reuse and preventing
+automatic rebinding of old work. Record Incarnation is distinct from product-owned retained-marker
+lineage; the synthetic fixture's equality between them is not a production contract.
+
+Keep the existing v1 and experimental v2 formats strict and unchanged. Implement the new contract
+as a separately discriminated local experiment first: optional incarnation fields would let
+unprotected requests pass, while changing v2 in place would break its current strict consumers. The
+[record protocol design](../RECOVERY_RECORD_PROTOCOL.md) specifies admission, replay, client
+behavior, failure cases and staged acceptance. ADR 0019 continues to govern independent erasure
+history and restoration. This proposal does not select a production authority or migration.

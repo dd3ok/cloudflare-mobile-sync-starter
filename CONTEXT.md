@@ -59,6 +59,11 @@ Opaque Host Application data synchronized for one Product Account under an expli
 collection.
 _Avoid_: User profile, platform document
 
+**Record Incarnation**:
+One lifetime of a Sync Record at a collection and record ID within an Account Generation.
+Recreating a deleted record begins a new incarnation even when its record ID is reused.
+_Avoid_: Revision, Recovery Generation, product lineage
+
 **Adopter**:
 A developer or organization that operates its own Deployment Instance and owns the resulting
 provider, privacy, security, and support obligations.

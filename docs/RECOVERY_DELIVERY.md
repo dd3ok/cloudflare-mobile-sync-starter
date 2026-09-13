@@ -62,6 +62,9 @@ Until these pass against the actual authority adapter, HTTP integration must rem
 
 ## 3. Individual record erasures
 
+The next local step is specified in [the record protocol design](./RECOVERY_RECORD_PROTOCOL.md)
+and proposed [ADR 0020](./adr/0020-explicit-record-incarnation.md). Its acceptance matrix is pending.
+
 Add an append-only migration after 0008 when the production protocol is ready. Maintain a
 server-owned record incarnation for `(account generation, collection, record ID)`, plus the
 incarnation associated with change and mutation receipt snapshots. A caller cannot supply a

@@ -15,6 +15,8 @@ decision records.
 - ADR 0019 records the accepted, not-yet-implemented recovery design: independent
   erasure history, coverage and Recovery Generation fencing. It does not authorize
   restoration of existing deployments or change their current v1 behavior.
+- ADR 0020 proposes explicit Record Incarnation and conditional recreation for the next
+  local record protocol. It does not enable that protocol or alter existing deployments.
 - ADR 0004 is historical deployment context; its product deployment placement
   is superseded by ADR 0013 and its browser OAuth guidance is superseded by ADR
   0014.
