@@ -33,11 +33,20 @@ existing crash, integrity and new-account protection tests; reduce duplicate imp
 not the checks that prevent data loss.
 
 The opt-in record client (`client-core/recovery-records`) is connected to `connectRecords` by the
-test-only `record-client-connection.test.mjs` adapter. Its 50 tests use a separate real SQLite
+test-only `record-client-connection.test.mjs` adapter. Its 57 tests use a separate real SQLite
 client file, immutable commands and explicit format validation to check reopen/retry, quarantine,
 restore, delayed responses and preserved drafts. The host owns the production durable store and
 authenticated port. One call attempts one command and one page; pending erasures require host
 backoff. See [the record protocol status](../../docs/RECOVERY_RECORD_PROTOCOL.md).
+
+The new fixed synthetic `notes-v1` / `retained-lineage` target reuses the strict retained marker
+envelope and validates its product lineage separately from server incarnation. Only `retain`
+may delete that target; ordinary notes keep their existing erase path. The lab's active envelope
+codec is synthetic and must not be copied into a real product. Thirty-three additional server
+tests cover authorization, bypass/reuse rejection, eight process-exit points, concurrent writers,
+restore/undo, corruption and account dominance; seven of the joined client tests cover markers.
+New labs have separate marker columns. Earlier lab files stay preserved and require their earlier
+source revision for inspection, because no automatic schema migration is performed.
 
 ## Implemented behavior
 

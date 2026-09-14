@@ -6,6 +6,7 @@ import {
   mutationIdSchema,
   recordIdSchema,
   recoveryContextSchema,
+  retainedLineageTombstoneSchema,
 } from "./index.js";
 
 // Experimental, opt-in contract only. Parsing does not authenticate a context or authorize a write.
@@ -26,6 +27,12 @@ const commandIdentity = { operationId: mutationIdSchema, ...target };
 const expectedErasedSchema = z
   .object({ incarnation: recordIncarnationSchema, revision: writableRevision })
   .strict();
+
+// Reuse the reviewed payload-free marker envelope, without equating product lineage to incarnation.
+export const recordRetainedMarkerSchema = retainedLineageTombstoneSchema.refine(
+  (marker) => !marker.head.ancestorVersionIds.includes(marker.head.versionId),
+  { message: "A retained marker cannot be its own ancestor" },
+);
 
 export const recordCommandSchema = z.discriminatedUnion("operation", [
   z
@@ -53,6 +60,15 @@ export const recordCommandSchema = z.discriminatedUnion("operation", [
       baseRevision: erasableRevision,
     })
     .strict(),
+  z
+    .object({
+      ...commandIdentity,
+      operation: z.literal("retain"),
+      incarnation: recordIncarnationSchema,
+      baseRevision: erasableRevision,
+      marker: recordRetainedMarkerSchema,
+    })
+    .strict(),
 ]);
 
 const headIdentity = {
@@ -71,7 +87,12 @@ const activeHeadSchema = z
   })
   .strict();
 const erasedHeadSchema = z
-  .object({ ...headIdentity, deleted: z.literal(true), payload: z.null() })
+  .object({
+    ...headIdentity,
+    deleted: z.literal(true),
+    payload: z.null(),
+    marker: recordRetainedMarkerSchema.optional(),
+  })
   .strict();
 export const recordHeadSchema = z.discriminatedUnion("deleted", [
   activeHeadSchema,

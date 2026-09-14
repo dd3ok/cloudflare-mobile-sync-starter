@@ -22,6 +22,12 @@ import {
 } from "../../packages/client-core/src/recovery-records.ts";
 import { fixtureScope, seedAccount, withDatabase } from "./fixtures.mjs";
 import { createRecoveryLab, RecoveryLab } from "./recovery.mjs";
+import {
+  retainedCreate,
+  retainedErase,
+  retainedRecreate,
+  retainedUpdate,
+} from "./retained-fixtures.mjs";
 
 const root = fileURLToPath(new URL(`../../.work/record-client-${randomUUID()}/`, import.meta.url));
 mkdirSync(root, { recursive: true });
@@ -677,6 +683,7 @@ it("rejects changed content at an already acknowledged cursor without undoing th
   expect(f.store.read().cursor).toBe(1);
 });
 
+// This page-boundary fixture performs 53 real, independently durable server writes.
 it("fetches at most one page and resumes after reopening without skipping compacted changes", async () => {
   const f = await fixture();
   for (let i = 0; i < 53; i++) f.apply(create(`note-${i}`));
@@ -686,7 +693,7 @@ it("fetches at most one page and resumes after reopening without skipping compac
   expect(await syncRecordOnce(f.client, f.store)).toEqual({ outcome: null, hasMore: false });
   expect(f.store.read().records).toHaveLength(53);
   expect(f.store.read().cursor).toBe(53);
-});
+}, 15_000);
 
 it("keeps the committed operation retryable if cancelled before local response application", async () => {
   const f = await fixture();
@@ -858,4 +865,169 @@ it("an old failed handshake cannot quarantine a newer activation of even the sam
   expect(f.store.raw()).toBe(before);
   await syncRecordOnce(f.client, f.store);
   expect(count(f.directory)).toBe(1);
+});
+
+it("persists a payload-free retained marker and recreates with separate server/product identities", async () => {
+  const f = await fixture();
+  await f.send(retainedCreate());
+  const old = f.store.read().records[0];
+  const command = retainedErase(old);
+  expect(await f.send(command)).toEqual({ outcome: "erased", hasMore: false });
+  f.store.reopen();
+  const marker = f.store.read().records[0];
+  expect(marker).toMatchObject({
+    incarnation: old.incarnation,
+    deleted: true,
+    payload: null,
+    marker: command.marker,
+  });
+  await f.send(retainedRecreate(marker));
+  const newer = f.store.read().records[0];
+  expect(newer.incarnation).not.toBe(old.incarnation);
+  expect(newer.payload.head.lineageId).not.toBe(old.payload.head.lineageId);
+  expect(newer.incarnation).not.toBe(newer.payload.head.lineageId);
+  expect(f.store.draft()).toBe("unsent offline draft");
+});
+
+it("retries an identical retained command after its completion response is lost and the client reopens", async () => {
+  const f = await fixture();
+  await f.send(retainedCreate());
+  const command = retainedErase(f.store.read().records[0]);
+  await enqueueRecordCommand(f.store, command);
+  await expect(
+    syncRecordOnce(
+      {
+        ...f.client,
+        apply: async (request) => {
+          await f.client.apply(request);
+          throw new Error("lost retained response");
+        },
+      },
+      f.store,
+    ),
+  ).rejects.toThrow("lost retained response");
+  f.store.reopen();
+  expect(f.store.read().pending).toEqual([{ command, attempted: true }]);
+  expect(await syncRecordOnce(f.client, f.store)).toEqual({ outcome: "erased", hasMore: false });
+  expect(f.store.read().records[0].marker).toEqual(command.marker);
+  expect(count(f.directory)).toBe(1);
+});
+
+it("keeps a pending retained erase immutable without busy retrying or pulling", async () => {
+  let fail = false;
+  const f = await fixture((stage) => {
+    if (fail && stage === "beforeWitness") throw new Error("unavailable");
+  });
+  await f.send(retainedCreate());
+  const command = retainedErase(f.store.read().records[0]);
+  await enqueueRecordCommand(f.store, command);
+  fail = true;
+  expect(
+    await syncRecordOnce(
+      {
+        ...f.client,
+        pull: async () => {
+          throw new Error("must not pull");
+        },
+      },
+      f.store,
+    ),
+  ).toEqual({ outcome: "pending", hasMore: true });
+  f.store.reopen();
+  expect(f.store.read().pending).toEqual([{ command, attempted: true }]);
+  await expect(
+    enqueueRecordCommand(f.store, retainedUpdate(f.store.read().records[0])),
+  ).rejects.toThrow("pending work");
+  fail = false;
+  await syncRecordOnce(f.client, f.store);
+  expect(f.store.read().records[0].marker).toEqual(command.marker);
+});
+
+it("a delayed retained-marker pull cannot replace a newer recreated head", async () => {
+  const f = await fixture();
+  await f.send(retainedCreate());
+  const old = f.store.read().records[0];
+  f.apply(retainedErase(old));
+  const arrived = deferred();
+  const release = deferred();
+  const delayed = syncRecordOnce(
+    {
+      ...f.client,
+      pull: async (request) => {
+        const response = await f.client.pull(request);
+        arrived.resolve(response.response.changes[0]);
+        await release.promise;
+        return response;
+      },
+    },
+    f.store,
+  );
+  const marker = await arrived.promise;
+  const newer = f.apply(retainedRecreate(marker)).record;
+  await syncRecordOnce(f.client, f.store);
+  release.resolve();
+  await delayed;
+  expect(f.store.read().records).toEqual([newer]);
+  expect(f.store.read().retired.map((identity) => identity.incarnation)).toContain(old.incarnation);
+});
+
+it("restores the historical retained marker while quarantining offline edits of a now-absent recreation", async () => {
+  const f = await fixture();
+  const snapshot = f.lab.snapshot();
+  await f.send(retainedCreate());
+  const command = retainedErase(f.store.read().records[0]);
+  await f.send(command);
+  await f.send(retainedRecreate(f.store.read().records[0]));
+  const edit = retainedUpdate(f.store.read().records[0]);
+  await enqueueRecordCommand(f.store, edit);
+  f.lab.recoverSnapshot(snapshot);
+  freshSession(f.directory);
+  await expect(syncRecordOnce(f.client, f.store)).rejects.toBeInstanceOf(RecoveryRequiredError);
+  await activateRecordSession(f.store, await f.client.context());
+  await syncRecordOnce(f.client, f.store);
+  f.store.reopen();
+  expect(f.store.read().records[0].marker).toEqual(command.marker);
+  expect(f.store.read().pending).toEqual([]);
+  expect(
+    f.store
+      .read()
+      .quarantine.flatMap((view) => view.pending)
+      .map((entry) => entry.command),
+  ).toContainEqual(edit);
+  expect(f.store.draft()).toBe("unsent offline draft");
+});
+
+it("rejects a retained pull that hides content inside the marker, without advancing the cursor", async () => {
+  const f = await fixture();
+  await f.send(retainedCreate());
+  const before = f.store.raw();
+  f.apply(retainedErase(f.store.read().records[0]));
+  await expect(
+    syncRecordOnce(
+      {
+        ...f.client,
+        pull: async (request) => {
+          const response = await f.client.pull(request);
+          response.response.changes[0].marker.head.value.text = "unexpected content";
+          return response;
+        },
+      },
+      f.store,
+    ),
+  ).rejects.toThrow();
+  expect(f.store.raw()).toBe(before);
+  await syncRecordOnce(f.client, f.store);
+  expect(f.store.read().records[0].payload).toBeNull();
+});
+
+it("does not turn a rejected generic marker upload into successful deletion or automatic recreation", async () => {
+  const f = await fixture();
+  await f.send(retainedCreate());
+  const head = f.store.read().records[0];
+  const command = { ...retainedUpdate(head), payload: retainedErase(head).marker };
+  await enqueueRecordCommand(f.store, command);
+  await expect(syncRecordOnce(f.client, f.store)).rejects.toThrow();
+  expect(f.store.read().records).toEqual([head]);
+  expect(f.store.read().pending).toEqual([{ command, attempted: true }]);
+  expect(f.store.read().quarantine).toEqual([]);
 });

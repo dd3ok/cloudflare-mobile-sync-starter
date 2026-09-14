@@ -6,6 +6,11 @@ import {
   recordIncarnationSchema,
   recordResultSchema,
 } from "../../packages/api-contract/dist/recovery-records.js";
+import {
+  authorizeRetainedCommand,
+  validateRetainedTransition,
+  verifyRetainedHead,
+} from "./retained-record-policy.mjs";
 
 const tables = [
   "record_heads",
@@ -25,11 +30,11 @@ export function createRecordStore(db) {
     CREATE TABLE record_heads (user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
       collection TEXT NOT NULL, record_id TEXT NOT NULL, incarnation TEXT NOT NULL,
       revision INTEGER NOT NULL, cursor INTEGER NOT NULL, deleted INTEGER NOT NULL,
-      payload TEXT, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,collection,record_id)) STRICT;
+      payload TEXT, updated_at TEXT NOT NULL, marker TEXT, PRIMARY KEY(user_id,collection,record_id)) STRICT;
     CREATE TABLE record_changes (user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
       collection TEXT NOT NULL, record_id TEXT NOT NULL, incarnation TEXT NOT NULL,
       revision INTEGER NOT NULL, cursor INTEGER NOT NULL, deleted INTEGER NOT NULL,
-      payload TEXT, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,cursor)) STRICT;
+      payload TEXT, updated_at TEXT NOT NULL, marker TEXT, PRIMARY KEY(user_id,cursor)) STRICT;
     CREATE INDEX record_changes_target ON record_changes(user_id,collection,record_id,incarnation);
     CREATE TABLE record_receipts (user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
       operation_id TEXT NOT NULL, collection TEXT NOT NULL, record_id TEXT NOT NULL,
@@ -57,6 +62,8 @@ export function verifyRecordAccountAbsent(db, userId) {
 export function assertRecordIsolation(db, userId) {
   // Merely opening an older lab must not initialize a new format or invent a baseline.
   for (const table of tables) db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get();
+  for (const table of ["record_heads", "record_changes"])
+    db.prepare(`SELECT marker FROM ${table} LIMIT 1`).get();
   for (const table of [
     "sync_records",
     "sync_changes",
@@ -105,10 +112,12 @@ function head(row) {
     deleted: row.deleted === 1,
     payload: row.payload === null ? null : JSON.parse(row.payload),
     updatedAt: row.updated_at,
+    ...(row.marker === null ? {} : { marker: JSON.parse(row.marker) }),
   });
 }
 function verifyHeadLifetime(db, userId, row) {
   const current = head(row);
+  verifyRetainedHead(userId, current);
   const own = lifetime(db, userId, current, current.incarnation);
   if (
     ![0, 1].includes(row.deleted) ||
@@ -207,13 +216,14 @@ function writeHead(db, userId, value, liveDelta) {
     Number(record.deleted),
     record.deleted ? null : JSON.stringify(record.payload),
     record.updatedAt,
+    record.marker === undefined ? null : canonical(record.marker),
   ];
-  db.prepare(`INSERT INTO record_heads VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,collection,record_id)
+  db.prepare(`INSERT INTO record_heads VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,collection,record_id)
     DO UPDATE SET incarnation=excluded.incarnation,revision=excluded.revision,cursor=excluded.cursor,
-    deleted=excluded.deleted,payload=excluded.payload,updated_at=excluded.updated_at`).run(
+    deleted=excluded.deleted,payload=excluded.payload,updated_at=excluded.updated_at,marker=excluded.marker`).run(
     ...values,
   );
-  db.prepare("INSERT INTO record_changes VALUES (?,?,?,?,?,?,?,?,?)").run(...values);
+  db.prepare("INSERT INTO record_changes VALUES (?,?,?,?,?,?,?,?,?,?)").run(...values);
   const stored = headRow(db, userId, record);
   const change = db
     .prepare("SELECT * FROM record_changes WHERE user_id=? AND cursor=?")
@@ -236,7 +246,7 @@ export function parseRecordErasure(action) {
     throw new Error("Invalid record erasure action");
   const command = recordCommandSchema.parse(action.command);
   if (
-    command.operation !== "erase" ||
+    !["erase", "retain"].includes(command.operation) ||
     !Number.isSafeInteger(action.createdRevision) ||
     action.createdRevision < 1 ||
     action.createdRevision > command.baseRevision
@@ -260,6 +270,7 @@ export function parseRecordErasure(action) {
 // Called inside the lab's serialized APP_DB transaction. Erase returns an action for the
 // existing append/witness/apply/complete path; no nested transaction or unchecked effect callback.
 export function prepareRecordCommand(db, userId, command) {
+  authorizeRetainedCommand(userId, command);
   const receipt = db
     .prepare("SELECT * FROM record_receipts WHERE user_id=? AND operation_id=?")
     .get(userId, command.operationId);
@@ -308,7 +319,8 @@ export function prepareRecordCommand(db, userId, command) {
     result = { operationId: command.operationId, status: "conflict", replayed: false, current };
   }
   if (result) return { result: saveReceipt(db, userId, command, result) };
-  if (command.operation === "erase") {
+  validateRetainedTransition(db, userId, command, current);
+  if (command.operation === "erase" || command.operation === "retain") {
     return {
       action: parseRecordErasure({
         kind: "record-incarnation",
@@ -376,12 +388,17 @@ function isDescendant(db, userId, command, current) {
 export function verifyRecordErasure(db, intent, action) {
   const command = action.command;
   const userId = intent.target;
+  authorizeRetainedCommand(userId, command);
+  const marker = command.operation === "retain" ? canonical(command.marker) : null;
   const current = headRow(db, userId, command);
   if (current) verifyHeadLifetime(db, userId, current);
   if (
     current &&
     current.incarnation === command.incarnation &&
-    (!current.deleted || current.payload !== null || current.revision !== command.baseRevision + 1)
+    (!current.deleted ||
+      current.payload !== null ||
+      current.marker !== marker ||
+      current.revision !== command.baseRevision + 1)
   )
     throw new Error("Record erasure verification failed");
   if (
@@ -397,18 +414,18 @@ export function verifyRecordErasure(db, intent, action) {
     if (
       !db
         .prepare(
-          "SELECT 1 FROM record_changes WHERE user_id=? AND collection=? AND record_id=? AND incarnation=? AND revision=? AND deleted=1 AND payload IS NULL",
+          "SELECT 1 FROM record_changes WHERE user_id=? AND collection=? AND record_id=? AND incarnation=? AND revision=? AND deleted=1 AND payload IS NULL AND marker IS ?",
         )
-        .get(...key(userId, command), command.incarnation, command.baseRevision + 1)
+        .get(...key(userId, command), command.incarnation, command.baseRevision + 1, marker)
     )
       throw new Error("Erased record change missing");
   }
   if (
     db
       .prepare(
-        "SELECT 1 FROM record_changes WHERE user_id=? AND collection=? AND record_id=? AND incarnation=? AND (deleted<>1 OR payload IS NOT NULL)",
+        "SELECT 1 FROM record_changes WHERE user_id=? AND collection=? AND record_id=? AND incarnation=? AND (deleted<>1 OR payload IS NOT NULL OR marker IS NOT ?)",
       )
-      .get(...key(userId, command), command.incarnation)
+      .get(...key(userId, command), command.incarnation, marker)
   )
     throw new Error("Erased record change survived");
   const receipts = db
@@ -429,6 +446,7 @@ export function verifyRecordErasure(db, intent, action) {
 export function applyIncarnationErasure(db, intent, action) {
   const { command } = action;
   const userId = intent.target;
+  authorizeRetainedCommand(userId, command);
   if (!db.prepare("SELECT 1 FROM user WHERE id=?").get(userId)) {
     verifyRecordAccountAbsent(db, userId);
     return;
@@ -477,6 +495,7 @@ export function applyIncarnationErasure(db, intent, action) {
         revision: command.baseRevision + 1,
         deleted: true,
         payload: null,
+        ...(command.operation === "retain" ? { marker: command.marker } : {}),
         updatedAt: intent.accepted_at,
       },
       current && !current.deleted ? -1 : 0,

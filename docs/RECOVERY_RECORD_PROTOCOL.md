@@ -1,18 +1,20 @@
 # Record incarnation: bounded implementation design
 
-Status: schemas, local record SQL/replay and portable durable client integration implemented,
-2026-09-14; retained markers, physical host adapters and production integration remain pending.
+Status: schemas, local record SQL/replay, portable durable client integration and the fixed
+synthetic retained-marker slice implemented, 2026-09-14. Real product policy/codec integration,
+physical host adapters and production integration remain pending.
 This follows [ADR 0020](./adr/0020-explicit-record-incarnation.md). Existing v1, experimental v2,
 deployment locks and migrations remain unchanged. The behavior below remains required unless
 explicitly identified as locally tested.
 
 The opt-in `@cloudflare-mobile-sync/api-contract/recovery-records` entry point now defines strict
-single-command apply and pull envelopes, explicit create/update/erase, incarnation-bearing heads
+single-command apply and pull envelopes, explicit create/update/erase/retain, incarnation-bearing heads
 and payload-free pending/mismatch/erased outcomes. Its 14 tests cover malformed inputs, protocol
 separation, ownership-field injection, revision overflow, JSON limits and pull-page structure.
 Initial collection coverage is exactly `notes-v1`. Required pull fields are numeric cursor/limit
 and that collection; they are neither coerced nor defaulted. Active records may contain JSON null;
-erased records require null. With `M = Number.MAX_SAFE_INTEGER`, update/recreation preconditions
+erased records require null, with a separate optional strict `marker` for retained erasure.
+With `M = Number.MAX_SAFE_INTEGER`, update/recreation preconditions
 stop at `M - 2`, live heads at `M - 1`, and erased heads at `M`. This leaves one revision for
 deletion. A final erased head remains readable but cannot be recreated at that key.
 The local writer also reserves one future change cursor for every live record. Production
@@ -121,8 +123,67 @@ remain rejected rather than trying to infer a shared baseline.
 
 Start with synthetic `notes-v1`, ordinary create/update/delete and the existing durable SQLite
 test store. Add no production route, authentication adapter, provider resource or published
-migration. Retained tombstones stay explicitly unsupported until their separate cases pass.
+migration. Retained support is limited to the fixed synthetic target described below.
 Keep the existing account/request-detail replay and local-only product data outside this change.
+
+## Completed synthetic retained-marker slice
+
+`retain` carries the same operation ID, incarnation and CAS revision as `erase`, plus `marker`.
+It reuses the existing `retainedLineageTombstoneSchema` and rejects self ancestry. The marker
+contains only the reviewed version, account-slot key, lineage/version IDs, ancestors, canonical
+timestamp, `{state:"deleted"}` and null consent. Unknown fields, content and consent values fail.
+Its completion/retry returns payload-free `erased`; the exact marker is delivered by pull on a
+`deleted:true`, `payload:null` head. It is never an ordinary active payload. The client persists
+that marker through the existing command, quarantine and cursor machinery without a new loop.
+
+`retained-record-policy.mjs` owns one fixed local baseline: `notes-v1` / `retained-lineage`,
+namespace `synthetic`, schema `synthetic-lineage-v1`, envelope version 1. Its synthetic active
+codec models an active value and consent for erasure tests; it is not a real product codec.
+The account-slot key must match SHA-256 of `synthetic:<authenticated account generation>`.
+No caller or environment variable can register targets or substitute schema/namespace/version.
+Other retained targets stay rejected. Ordinary note erasures remain unchanged; this reserved
+target requires `retain` so ordinary erase cannot discard its product-lineage marker.
+
+Create/update at that target require an active envelope; generic marker-shaped puts fail.
+Update and retain must preserve the current product lineage, use a fresh version and name the
+current version as an ancestor. Product lineage and server incarnation are checked independently;
+the marker may not use a server incarnation in place of the stored lineage. Previously observed
+versions cannot be reused during the same incarnation. Recreation needs both the exact erased
+server head and a fresh product lineage with no inherited ancestors. Prior retained change
+markers prevent reuse of any erased product lineage at that key, including earlier lifetimes.
+The host still owns decisions about drafting/reusing content; no automatic reattachment is added.
+
+Target/account/schema policy is checked before receipt lookup; lineage transitions run after CAS
+matches and before intent. A conflict creates no erasure. The existing witnessed action binds
+the complete retain command, including its exact marker, server incarnation and lifetime ancestry.
+Interrupted work uses the same pending/retry/internal-reconciliation path as ordinary erasure.
+Replay verifies that policy and marker without inventing a new timestamp or product lineage,
+removes obsolete payloads and preserves proven later incarnations. Receipts keep no former
+content, while their immutable non-content metadata binds the original marker. Account erasure
+still dominates all record state. No expiry or garbage collection of these fences is introduced.
+
+New disposable labs add a nullable `marker` column to their record heads and changes, separate
+from content. An older lab lacking these columns is rejected at the record boundary; there is
+no silent upgrade or production migration. Preserve earlier labs and use their source revision
+to inspect them. The existing v1/v2 contracts are unchanged. This extends the unshipped opt-in
+record schema: earlier strict record readers reject retain commands/marker heads. Keep the
+dedicated record store and matched adapter revision; it is not a rolling-upgrade compatibility
+claim. Published migrations, deployment pins and mounted HTTP routes remain unchanged.
+
+Five new contract tests, 33 server SQLite tests and seven joined client tests cover strict marker
+shape, independent lineage, account/target authorization, rejected CAS, generic-write bypass,
+version/lineage reuse, all eight process-exit boundaries, cross-process retain/update races,
+old-format rejection, marker corruption, repeated lifetime restore/undo and account dominance.
+The client cases cover persistent marker/recreation, lost completion responses, pending/reopen,
+delayed old markers, restore quarantine, malformed pull and rejected generic marker uploads.
+These are synthetic local results; they do not establish real product, provider or device evidence.
+
+Validation for this slice: full `pnpm check` passed on Node 24.18.0 (386 tests, typecheck,
+lint, Worker dry-run, Expo web export and secret scan). The 33 new server tests and seven new
+joined client cases also passed on Node 22.16.0. `git diff --check` passed. The existing page
+fixture's timeout is now 15 seconds because it performs 53 independently durable server writes;
+its page-size, cursor and reopen assertions are unchanged. An initial concurrent validation run
+hit the former five-second test timeout; the complete final check passed after this adjustment.
 
 ## Interface and identity
 
@@ -149,6 +210,7 @@ infer incarnation order from UUID order or use revision alone to select erasure 
 | `create` after erasure | Same shape, but `expectedErased: { incarnation, revision }` exactly names the latest completed erased head | Assign a new incarnation; advance revision past the erased head |
 | `update` | Operation ID, incarnation, base revision, payload; exact active head | Update that incarnation only |
 | `erase` | Operation ID, incarnation, base revision; exact active head | Witness intent, remove payload, publish erased head, complete |
+| `retain` | Same CAS/identity, plus the exact allowed marker and authorized product lineage transition | Same witnessed erasure, with the immutable marker attached to the erased head |
 
 Use current collection/payload limits. Reject duplicate operation IDs within a request, unknown
 fields, malformed identities and revision overflow. Begin with one command per apply; do not
@@ -227,18 +289,18 @@ its edits for host review; it does not log out the user or quarantine unrelated 
 context/auth transitions use the existing account-wide fence. A same-incarnation CAS conflict
 remains a normal conflict, never an automatic recreate or a reason to reset the whole store.
 
-Retained-marker support is a later bounded slice: validate the actual approved marker schema
-and product-owned lineage independently from server incarnation, bind both to erasure intent,
-and prevent a generic update from bypassing the erasure path by writing marker-shaped content.
-The transport stays reject-only for those collections until normal and retained delete/recreate
-cases pass. Do not generalize the fixture's `lineageId === incarnation` rule to real products.
+The local retained slice above now validates the existing approved marker envelope and synthetic
+product lineage independently from server incarnation, binds both to erasure intent, and rejects
+generic marker writes at its target. Real product codecs/policies and production transport remain
+unimplemented. Do not generalize either legacy fixture equality or the new synthetic active codec
+to real products. Each real target still needs its own approved lineage and authorization evidence.
 
 ## Risk checks and acceptance
 
 These cases remain the expansion criteria. Local record tests now cover SQL, retries, races and
 ordinary-erasure replay described above; the joined client tests cover durable transitions.
-Retained-marker behavior remains pending. None of these local cases establishes production
-authority or device evidence.
+The synthetic retained-marker cases above also pass; real product marker integration remains
+pending. None of these local cases establishes production authority or device evidence.
 
 | Scenario | Required observation |
 | --- | --- |
@@ -268,7 +330,8 @@ real provider authentication or physical-device behavior.
    witnessed history, local pull, process-exit/restore tests and old-writer exclusion.
 3. Completed locally: separate durable record-client state and local transport connection, with
    quarantine, immutable retry and stale-response tests against real SQLite. Current v2 stays intact.
-4. Add retained-marker support only after its independent lineage and authorization tests pass.
+4. Completed locally: fixed synthetic retained target, actual strict marker envelope, independent
+   lineage/authorization, server replay and durable client tests. Real product integration is gated.
 5. Separately design additive production migration/backfill, exact indexes and query budgets,
    authority serialization, old-writer exclusion and host upgrade. Existing rows need a covered
    baseline; old published migrations and deployment pins are immutable during these local steps.

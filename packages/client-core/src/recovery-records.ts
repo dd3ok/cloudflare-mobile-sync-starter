@@ -395,11 +395,20 @@ function validateResult(command: RecordCommand, result: RecordResult) {
     } else if (
       record.incarnation !== command.incarnation ||
       record.revision !== command.baseRevision + 1 ||
-      record.deleted !== (command.operation === "erase")
+      record.deleted !== (command.operation === "erase" || command.operation === "retain")
     )
       reject();
-    if (command.operation !== "erase" && canonical(record.payload) !== canonical(command.payload))
+    if (
+      (command.operation === "create" || command.operation === "update") &&
+      canonical(record.payload) !== canonical(command.payload)
+    )
       reject();
+    if (
+      command.operation === "retain" &&
+      (!record.deleted || canonical(record.marker) !== canonical(command.marker))
+    )
+      reject();
+    if (command.operation === "erase" && record.deleted && record.marker !== undefined) reject();
   } else if (result.status === "conflict") {
     if (
       result.current &&
@@ -415,7 +424,12 @@ function validateResult(command: RecordCommand, result: RecordResult) {
       (command.operation !== "create" && result.incarnation !== command.incarnation)
     )
       reject();
-    if (result.status === "pending" && command.operation !== "erase") reject();
+    if (
+      result.status === "pending" &&
+      command.operation !== "erase" &&
+      command.operation !== "retain"
+    )
+      reject();
     if (result.status === "incarnation_mismatch" && command.operation === "create") reject();
   }
 }
