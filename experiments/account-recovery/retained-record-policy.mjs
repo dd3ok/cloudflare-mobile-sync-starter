@@ -67,23 +67,15 @@ export function authorizeRetainedCommand(userId, command) {
 // Runs only after incarnation/CAS have matched. Rejected transitions leave no effective intent.
 export function validateRetainedTransition(db, userId, command, current) {
   if (!owns(command)) return;
-  if (command.operation === "create") {
-    const next = command.payload.head;
+  const next = command.operation === "retain" ? command.marker.head : command.payload.head;
+  if (current === null) {
     if (next.ancestorVersionIds.length !== 0)
-      throw new Error("Recreation requires a fresh product lineage");
-    for (const row of db
-      .prepare(
-        "SELECT marker FROM record_changes WHERE user_id=? AND collection=? AND record_id=? AND deleted=1",
-      )
-      .all(userId, command.collection, command.recordId)) {
-      const old = recordRetainedMarkerSchema.parse(JSON.parse(row.marker)).head;
-      if (old.lineageId === next.lineageId)
-        throw new Error("Retired product lineage cannot be reused");
-    }
+      throw new Error("Initial creation requires a fresh product lineage");
     return;
   }
-  const before = activeEnvelope.parse(current.payload).head;
-  const next = command.operation === "retain" ? command.marker.head : command.payload.head;
+  const before = current.deleted
+    ? recordRetainedMarkerSchema.parse(current.marker).head
+    : activeEnvelope.parse(current.payload).head;
   if (
     next.lineageId !== before.lineageId ||
     next.versionId === before.versionId ||
@@ -92,10 +84,16 @@ export function validateRetainedTransition(db, userId, command, current) {
     throw new Error("Retained lineage transition rejected");
   for (const row of db
     .prepare(
-      "SELECT payload FROM record_changes WHERE user_id=? AND collection=? AND record_id=? AND incarnation=? AND deleted=0",
+      "SELECT payload,marker FROM record_changes WHERE user_id=? AND collection=? AND record_id=?",
     )
-    .all(userId, command.collection, command.recordId, current.incarnation)) {
-    if (activeEnvelope.parse(JSON.parse(row.payload)).head.versionId === next.versionId)
+    .all(userId, command.collection, command.recordId)) {
+    const known =
+      row.marker === null
+        ? activeEnvelope.parse(JSON.parse(row.payload)).head
+        : recordRetainedMarkerSchema.parse(JSON.parse(row.marker)).head;
+    // Content was scrubbed at erasure. Check only versions still evidenced by heads/ancestry;
+    // do not invent an unlimited historical version registry or extend the bounded ancestry.
+    if (known.versionId === next.versionId || known.ancestorVersionIds.includes(next.versionId))
       throw new Error("Retained version cannot be reused");
   }
 }

@@ -884,7 +884,7 @@ it("persists a payload-free retained marker and recreates with separate server/p
   await f.send(retainedRecreate(marker));
   const newer = f.store.read().records[0];
   expect(newer.incarnation).not.toBe(old.incarnation);
-  expect(newer.payload.head.lineageId).not.toBe(old.payload.head.lineageId);
+  expect(newer.payload.head.lineageId).toBe(old.payload.head.lineageId);
   expect(newer.incarnation).not.toBe(newer.payload.head.lineageId);
   expect(f.store.draft()).toBe("unsent offline draft");
 });

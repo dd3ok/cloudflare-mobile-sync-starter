@@ -26,9 +26,17 @@ history and restoration. This proposal does not select a production authority or
 The retained slice uses an explicit `retain` command and an erased head with null content plus a
 separate strict marker. One fixed synthetic target checks the existing marker envelope, account
 slot, product lineage and current ancestor version before witnessed intent. Ordinary erase is
-not allowed at that target; generic updates cannot write deleted markers. Recreation changes both
-server incarnation and product lineage, while reuse of an erased product lineage is rejected.
+not allowed at that target; generic updates cannot write deleted markers. The initial synthetic
+policy changed both server incarnation and product lineage; the amendment below replaces that rule.
 This decision does not assign real product lineage semantics to the platform: the active codec
 and target policy in the local lab are synthetic. Older disposable record labs have no marker
 columns and are rejected rather than silently upgraded; no published migration or v1/v2 contract
 is changed. The unshipped record schema's strict earlier readers reject its new marker fields.
+
+Amendment, 2026-09-14: explicit recreation now changes the server incarnation while preserving
+the product lineage. Its candidate must name the observed deleted product version in its bounded
+ancestry, as well as match the exact erased server incarnation/revision. Replacing product lineage
+would discard the continuity needed to distinguish descendants from unrelated offline work.
+Known versions in retained heads/ancestry cannot be recycled; missing ancestry is not repaired
+by the server. This changes only the fixed synthetic policy, not real product codecs, mounted
+routes, a production storage adapter or the caller's responsibility for a newly confirmed intent.

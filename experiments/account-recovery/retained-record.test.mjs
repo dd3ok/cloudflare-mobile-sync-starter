@@ -38,6 +38,47 @@ function fixture(t, fault = () => {}) {
 const rows = (directory, file, table) =>
   withDatabase(directory, file, (db) => db.prepare(`SELECT * FROM ${table}`).all());
 const history = (directory) => rows(directory, "history.sqlite", "intent");
+const recordTables = [
+  "record_heads",
+  "record_changes",
+  "record_lifetimes",
+  "record_cursors",
+  "record_receipts",
+];
+const recordState = (f) => recordTables.map((table) => rows(f.directory, "app.sqlite", table));
+function deletedFixture(t) {
+  const f = fixture(t);
+  const original = f.apply(retainedCreate()).record;
+  f.apply(retainedErase(original));
+  return { ...f, original, marker: f.pull().at(-1) };
+}
+function runRecordChild(f, command) {
+  return new Promise((resolve, reject) => {
+    const task = spawn(
+      process.execPath,
+      [
+        child,
+        f.directory,
+        "record-command",
+        JSON.stringify({ context: f.connection.context(), command }),
+      ],
+      { windowsHide: true },
+    );
+    let output = "";
+    let error = "";
+    task.stdout.on("data", (data) => {
+      output += data;
+    });
+    task.stderr.on("data", (data) => {
+      error += data;
+    });
+    task.on("error", reject);
+    task.on("close", (code) => {
+      if (code !== 0) reject(new Error(error));
+      else resolve(JSON.parse(output).result);
+    });
+  });
+}
 function freshSession(directory) {
   withDatabase(directory, "app.sqlite", (db) => {
     const now = new Date().toISOString();
@@ -87,7 +128,7 @@ test("retains the reviewed marker with independent product lineage and scrubs SQ
   assert.equal(history(f.directory).length, 1);
   const newer = f.apply(retainedRecreate(marker)).record;
   assert.notEqual(newer.incarnation, first.incarnation);
-  assert.notEqual(newer.payload.head.lineageId, first.payload.head.lineageId);
+  assert.equal(newer.payload.head.lineageId, first.payload.head.lineageId);
   assert.equal(f.apply(command).status, "erased");
   assert.deepEqual(f.pull().at(-1), newer);
 });
@@ -174,7 +215,7 @@ test("does not bind a marker to another account, incarnation or changed retry", 
   assert.equal(history(f.directory).length, 1);
 });
 
-test("rejects product-lineage reuse across multiple recreations and active lineage replacement", (t) => {
+test("preserves product lineage across recreations and rejects lineage replacement or missing deletion ancestry", (t) => {
   const f = fixture(t);
   const a = f.apply(retainedCreate()).record;
   const changed = retainedUpdate(a);
@@ -184,11 +225,14 @@ test("rejects product-lineage reuse across multiple recreations and active linea
   const b = f.apply(retainedRecreate(f.pull().at(-1))).record;
   f.apply(retainedErase(b));
   const recycled = retainedRecreate(f.pull().at(-1));
-  recycled.payload.head.lineageId = a.payload.head.lineageId;
-  assert.throws(() => f.apply(recycled), /cannot be reused/);
+  recycled.payload.head.lineageId = randomUUID();
+  assert.throws(() => f.apply(recycled), /transition/);
   const inherited = retainedRecreate(f.pull().at(-1));
   inherited.payload.head.ancestorVersionIds = [b.payload.head.versionId];
-  assert.throws(() => f.apply(inherited), /fresh product lineage/);
+  assert.throws(() => f.apply(inherited), /transition/);
+  const c = f.apply(retainedRecreate(f.pull().at(-1))).record;
+  assert.equal(c.payload.head.lineageId, a.payload.head.lineageId);
+  assert.notEqual(c.incarnation, b.incarnation);
 });
 
 for (const stage of [
@@ -288,16 +332,14 @@ test("tampered retained SQL markers keep reads and writes closed", (t) => {
   const head = f.apply(retainedCreate()).record;
   const command = retainedErase(head);
   f.apply(command);
+  const recreation = retainedRecreate(f.pull().at(-1));
   withDatabase(f.directory, "app.sqlite", (db) => {
     const bad = structuredClone(command.marker);
     bad.head.lineageId = randomUUID();
     db.prepare("UPDATE record_changes SET marker=? WHERE deleted=1").run(JSON.stringify(bad));
   });
   assert.throws(() => f.pull(), /Erased record change/);
-  assert.throws(
-    () => f.apply(retainedRecreate({ incarnation: head.incarnation, revision: 2 })),
-    /Erased record change/,
-  );
+  assert.throws(() => f.apply(recreation), /Erased record change/);
 });
 
 test("rejects reuse of an earlier active version even if the supplied ancestry omits it", (t) => {
@@ -359,3 +401,167 @@ test("two processes racing a retained erase and update produce only one CAS winn
     assert.equal(history(f.directory).length, 0);
   }
 });
+
+for (const field of [
+  "protocol",
+  "instanceId",
+  "databaseLineage",
+  "accountGeneration",
+  "recoveryGeneration",
+]) {
+  test(`retained recreation rechecks ${field} before SQL effects or receipt replay`, (t) => {
+    const f = deletedFixture(t);
+    const command = retainedRecreate(f.marker);
+    const context = { ...f.connection.context(), [field]: randomUUID() };
+    for (const accepted of [false, true]) {
+      if (accepted) f.apply(command);
+      const before = recordState(f);
+      assert.throws(() => f.connection.apply({ context, command }));
+      assert.deepEqual(recordState(f), before);
+      assert.equal(history(f.directory).length, 1);
+    }
+  });
+}
+
+for (const field of ["incarnation", "revision"]) {
+  test(`retained recreation rejects stale erased ${field} without advancing the record`, (t) => {
+    const f = deletedFixture(t);
+    const command = retainedRecreate(f.marker);
+    command.expectedErased[field] = field === "incarnation" ? randomUUID() : f.marker.revision + 1;
+    const before = recordState(f);
+    assert.equal(f.apply(command).status, "erased");
+    assert.deepEqual(recordState(f).slice(0, -1), before.slice(0, -1));
+    assert.equal(history(f.directory).length, 1);
+    // A rejected command keeps its ID; changing the expected head cannot turn it into success.
+    assert.throws(
+      () => f.apply({ ...command, expectedErased: retainedRecreate(f.marker).expectedErased }),
+      /reused/,
+    );
+  });
+}
+
+test("retained recreation replays the same receipt after reopen and rejects changed content under its ID", (t) => {
+  const f = deletedFixture(t);
+  const command = retainedRecreate(f.marker);
+  const accepted = f.apply(command);
+  const before = recordState(f);
+  const reopened = new RecoveryLab(f.directory, fixtureScope);
+  try {
+    const connection = reopened.connectRecords("session-old");
+    assert.deepEqual(connection.apply({ context: connection.context(), command }).result, {
+      ...accepted,
+      replayed: true,
+    });
+    const changed = structuredClone(command);
+    changed.payload.consent = { text: "different confirmation" };
+    assert.throws(
+      () => connection.apply({ context: connection.context(), command: changed }),
+      /reused/,
+    );
+    assert.deepEqual(recordState(f), before);
+  } finally {
+    reopened.close();
+  }
+});
+
+test("retained recreation accepts the 64th ancestor but cannot override a missing deletion ancestor", (t) => {
+  const f = deletedFixture(t);
+  const command = retainedRecreate(f.marker);
+  command.payload.head.ancestorVersionIds = [
+    f.marker.marker.head.versionId,
+    ...Array.from({ length: 63 }, randomUUID),
+  ];
+  const missing = structuredClone(command);
+  missing.payload.head.ancestorVersionIds[0] = randomUUID();
+  assert.throws(() => f.apply(missing), /transition/);
+  const overlong = structuredClone(command);
+  overlong.payload.head.ancestorVersionIds.push(randomUUID());
+  assert.throws(() => f.apply(overlong));
+  assert.equal(f.apply(command).status, "accepted");
+});
+
+test("known versions from an erased lifetime cannot be recycled by recreation or later update", (t) => {
+  const f = deletedFixture(t);
+  const command = retainedRecreate(f.marker);
+  command.payload.head.versionId = f.original.payload.head.versionId;
+  command.payload.head.ancestorVersionIds = [f.marker.marker.head.versionId];
+  assert.throws(() => f.apply(command), /version cannot be reused/);
+  const newer = f.apply(retainedRecreate(f.marker)).record;
+  const update = retainedUpdate(newer);
+  update.payload.head.versionId = f.original.payload.head.versionId;
+  update.payload.head.ancestorVersionIds = [newer.payload.head.versionId];
+  assert.throws(() => f.apply(update), /version cannot be reused/);
+  assert.deepEqual(f.pull().at(-1), newer);
+});
+
+for (const [table, event] of [
+  ["record_heads", "UPDATE"],
+  ["record_lifetimes", "INSERT"],
+  ["record_changes", "INSERT"],
+  ["record_receipts", "INSERT"],
+  ["record_cursors", "UPDATE"],
+]) {
+  for (const failure of ["IGNORE", "ABORT"]) {
+    test(`retained recreation rolls back every effect on ${table} ${failure}`, (t) => {
+      const f = deletedFixture(t);
+      const command = retainedRecreate(f.marker);
+      const before = recordState(f);
+      withDatabase(f.directory, "app.sqlite", (db) =>
+        db.exec(
+          `CREATE TRIGGER reject_recreation BEFORE ${event} ON ${table} BEGIN SELECT RAISE(${failure === "IGNORE" ? "IGNORE" : "ABORT, 'synthetic failure'"}); END;`,
+        ),
+      );
+      assert.throws(() => f.apply(command), /verification|synthetic failure/);
+      assert.deepEqual(recordState(f), before);
+      assert.equal(history(f.directory).length, 1);
+      withDatabase(f.directory, "app.sqlite", (db) => db.exec("DROP TRIGGER reject_recreation"));
+      assert.equal(f.apply(command).status, "accepted");
+    });
+  }
+}
+
+for (const sameId of [false, true]) {
+  test(`two retained recreation processes with ${sameId ? "the same" : "different"} IDs create one lifetime`, async (t) => {
+    const f = deletedFixture(t);
+    const command = retainedRecreate(f.marker);
+    const results = await Promise.all([
+      runRecordChild(f, command),
+      runRecordChild(f, sameId ? command : retainedRecreate(f.marker)),
+    ]);
+    if (sameId) {
+      assert.ok(results.every((result) => result.status === "accepted"));
+      assert.equal(results.filter((result) => result.replayed).length, 1);
+      assert.deepEqual(results[0].record, results[1].record);
+    } else {
+      assert.equal(results.filter((result) => result.status === "accepted").length, 1);
+      assert.equal(results.filter((result) => result.status === "conflict").length, 1);
+    }
+    const lifetimes = rows(f.directory, "app.sqlite", "record_lifetimes");
+    assert.equal(lifetimes.length, 2);
+    assert.equal(lifetimes.filter((row) => row.erased_revision === null).length, 1);
+    assert.equal(f.pull().at(-1).payload.head.lineageId, f.original.payload.head.lineageId);
+  });
+}
+
+for (const stage of ["beforeRecordCommit", "afterRecordCommit"]) {
+  test(`retained recreation retries exactly once after process death at ${stage}`, (t) => {
+    const f = deletedFixture(t);
+    const command = retainedRecreate(f.marker);
+    const result = spawnSync(
+      process.execPath,
+      [
+        child,
+        f.directory,
+        "record-command",
+        JSON.stringify({ context: f.connection.context(), command }),
+        stage,
+      ],
+      { encoding: "utf8", windowsHide: true },
+    );
+    assert.equal(result.status, 86, result.stderr);
+    const retried = f.apply(command);
+    assert.equal(retried.status, "accepted");
+    assert.equal(retried.replayed, stage === "afterRecordCommit");
+    assert.equal(rows(f.directory, "app.sqlite", "record_lifetimes").length, 2);
+  });
+}

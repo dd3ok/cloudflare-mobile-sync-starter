@@ -56,8 +56,19 @@ export function retainedErase(head, operationId = randomUUID()) {
   };
 }
 export function retainedRecreate(marker, userId = "old") {
+  const payload = structuredClone(marker.marker);
+  payload.head.ancestorVersionIds = [
+    ...payload.head.ancestorVersionIds,
+    payload.head.versionId,
+  ].slice(-64);
+  payload.head.versionId = randomUUID();
+  payload.head.writtenAt = new Date().toISOString();
+  payload.head.value = { state: "active", text: "synthetic private recreation" };
+  payload.accountSlotKey = retainedSlotKey(userId);
+  payload.consent = { text: "synthetic new confirmation" };
   return {
     ...retainedCreate(userId),
     expectedErased: { incarnation: marker.incarnation, revision: marker.revision },
+    payload,
   };
 }

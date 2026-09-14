@@ -48,6 +48,12 @@ restore/undo, corruption and account dominance; seven of the joined client tests
 New labs have separate marker columns. Earlier lab files stay preserved and require their earlier
 source revision for inspection, because no automatic schema migration is performed.
 
+The same-lineage follow-up keeps the product lineage through intentional recreation while
+assigning a new server incarnation. It requires the exact erased head and that deletion version
+in the candidate's bounded ancestry. Twenty-four more server tests (57 retained tests total)
+cover recreation races, exact retries, context mismatches, write rollback and process death.
+This remains the synthetic target, not a real product codec or consent-confirmation adapter.
+
 ## Implemented behavior
 
 `RecoveryLab` exposes `requestDeletion`, internal `resume`, `snapshot`, `recoverSnapshot`,

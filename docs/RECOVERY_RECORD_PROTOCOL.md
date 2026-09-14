@@ -148,9 +148,12 @@ Create/update at that target require an active envelope; generic marker-shaped p
 Update and retain must preserve the current product lineage, use a fresh version and name the
 current version as an ancestor. Product lineage and server incarnation are checked independently;
 the marker may not use a server incarnation in place of the stored lineage. Previously observed
-versions cannot be reused during the same incarnation. Recreation needs both the exact erased
-server head and a fresh product lineage with no inherited ancestors. Prior retained change
-markers prevent reuse of any erased product lineage at that key, including earlier lifetimes.
+versions evidenced by stored active heads or retained marker heads/ancestry cannot be reused,
+including across incarnations. Initial creation requires an empty ancestry. Recreation needs
+both the exact erased server head and the same product lineage, with that marker's deleted
+version in the candidate's bounded ancestry (at most 64). It creates a new server incarnation.
+Missing ancestry is rejected, never extended or silently rebased. This does not claim an unlimited
+registry of versions whose evidence was already scrubbed or dropped from bounded ancestry.
 The host still owns decisions about drafting/reusing content; no automatic reattachment is added.
 
 Target/account/schema policy is checked before receipt lookup; lineage transitions run after CAS
@@ -177,6 +180,20 @@ old-format rejection, marker corruption, repeated lifetime restore/undo and acco
 The client cases cover persistent marker/recreation, lost completion responses, pending/reopen,
 delayed old markers, restore quarantine, malformed pull and rejected generic marker uploads.
 These are synthetic local results; they do not establish real product, provider or device evidence.
+
+The same-lineage follow-up adds 24 server tests (57 retained server tests total): all context
+fields before effects and receipt replay, erased incarnation/revision mismatches, exact receipt
+retry after reopen, changed consent under one ID, 64-version ancestry bounds, known historical
+version reuse, IGNORE/ABORT at every record write table, two-process recreation with identical
+and different operation IDs, and process death before/after the record commit. IGNORE of the
+head update leaves zero affected rows; verification throws and rolls back lifetime, change,
+cursor and receipt effects together. A stale expected head may record a rejected receipt but
+never creates a live head or lifetime. The lab's SQLite transaction and coordinator prove this
+local behavior; they are not a distributed D1 CAS or authenticated HTTP implementation.
+
+Same-lineage follow-up validation: Node 24.18.0 `pnpm check` passed with 410 tests,
+typecheck, lint, Worker dry-run, Expo web export and secret scan. No package contract,
+dependency lock, published migration or production HTTP route was changed.
 
 Validation for this slice: full `pnpm check` passed on Node 24.18.0 (386 tests, typecheck,
 lint, Worker dry-run, Expo web export and secret scan). The 33 new server tests and seven new

@@ -64,6 +64,11 @@ One lifetime of a Sync Record at a collection and record ID within an Account Ge
 Recreating a deleted record begins a new incarnation even when its record ID is reused.
 _Avoid_: Revision, Recovery Generation, product lineage
 
+**Product Lineage**:
+The Host Application's continuity between versions of its data, including a deletion and an
+explicitly confirmed descendant. It is distinct from the server lifetime of a Sync Record.
+_Avoid_: Record Incarnation, Account Generation
+
 **Adopter**:
 A developer or organization that operates its own Deployment Instance and owns the resulting
 provider, privacy, security, and support obligations.
