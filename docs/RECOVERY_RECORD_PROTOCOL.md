@@ -342,6 +342,27 @@ real provider authentication or physical-device behavior.
 
 ## Small delivery steps
 
+### Explicit target wire shapes
+
+`createScopedRecordRecoverySchemas({ collection, recordId })` from the existing
+`api-contract/recovery-records` entry point builds the same strict request and response schemas
+for exactly one target. Supply the target from trusted deployment configuration, never request
+parameters. Configuration is validated and copied; changing the caller's object cannot widen it.
+Existing exports retain their `notes-v1` literal type and behavior. No Worker route, client state,
+store or default target is changed by constructing these schemas.
+
+This factory validates wire shape only. A parsed context is not an authenticated or expected
+context; a parsed response is not correlated with a pending operation. Generic active payloads
+still require the host codec, and retained targets require their own marker, consent, lineage,
+ordinary-erase exclusion and authorization policy before any effect. The synthetic store/client
+cannot accept a real target merely because this factory accepts its shape. Deployment and product
+integration remain separate gates, with no cast to the default synthetic command types.
+
+Six contract tests cover exact command/result/pull targets, existing default behavior, invalid or
+mutable configuration, strict envelopes, revision bounds, marker privacy and cursor constraints.
+
+### Delivery status
+
 1. Completed locally: strict isolated record schemas and 14 contract tests. No route or coverage change.
 2. Completed locally: create/update identity and idempotency, ordinary erase/recreate through
    witnessed history, local pull, process-exit/restore tests and old-writer exclusion.
