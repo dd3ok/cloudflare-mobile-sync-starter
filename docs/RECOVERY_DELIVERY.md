@@ -1,5 +1,14 @@
 # Recovery delivery plan and acceptance criteria
 
+## Current decision, 2026-09-15
+
+**Expansion paused; implementation and evidence preserved.** Keep existing v1 deletion safeguards
+and repair confirmed defects in their owning paths. The remaining recovery integration below is
+conditional design reference, not the next required implementation or a requirement to replace v1.
+Resume only for a concrete host or operational recovery requirement with an explicitly selected
+scope. Existing deployment and restore/reopening gates remain applicable; this pause does not
+waive them. Keep the local experiment separate from deployed routes and default host integration.
+
 This plan tracks the complete follow-up to ADR 0019. It does not authorize a deployment.
 The existing v1 Worker remains unchanged and must stay closed after an APP_DB restore.
 Completion of local experiments is not completion of this plan.

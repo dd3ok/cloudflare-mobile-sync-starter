@@ -1,5 +1,8 @@
 # Local account recovery engine
 
+Current decision (2026-09-15): **expansion paused; experiment preserved**.
+See [the delivery status](../../docs/RECOVERY_DELIVERY.md) for the boundary on further integration.
+
 This is executable local recovery code for synthetic data, not a deployed feature. It uses
 five persistent SQLite files and the real APP_DB/REQUEST_DB migrations. No Worker route, provider
 configuration, D1 binding or client package imports it.

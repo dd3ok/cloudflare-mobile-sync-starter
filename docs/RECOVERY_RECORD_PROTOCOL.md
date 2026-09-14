@@ -1,5 +1,8 @@
 # Record incarnation: bounded implementation design
 
+Current decision (2026-09-15): **expansion paused; design and tests preserved**.
+Follow [the delivery status](./RECOVERY_DELIVERY.md) before treating the steps below as active work.
+
 Status: schemas, local record SQL/replay, portable durable client integration and the fixed
 synthetic retained-marker slice implemented, 2026-09-14. Real product policy/codec integration,
 physical host adapters and production integration remain pending.
