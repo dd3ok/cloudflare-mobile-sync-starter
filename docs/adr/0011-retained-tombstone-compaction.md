@@ -44,4 +44,3 @@ different payload is rejected.
   independent recovery windows and restore reconciliation requirements.
 - Adding a target requires a reviewed config and strict portable schema, not a
   caller-selected compaction flag.
-

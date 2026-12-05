@@ -33,7 +33,7 @@ required for the first end-to-end verification.
   requires a reviewed artifact and physical Android E2E; it must never repoint
   the legacy deployment.
 - Disable preview URLs because this project has no preview deployment workflow.
-- Keep required secret *names* in `apps/worker/required-secrets.json`, keyed by
+- Keep required secret _names_ in `apps/worker/required-secrets.json`, keyed by
   Wrangler filename, instead of a non-schema `secrets` block in Wrangler. The
   current maintainer deployments require the two Better Auth bindings
   and the Google client ID and secret. Secret values remain outside Git.

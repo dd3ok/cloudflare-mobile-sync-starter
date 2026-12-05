@@ -43,4 +43,3 @@ Missing provider emails become internal `.invalid` placeholders.
   Auth's current Expo guide is written for SDK 55.
 - Real provider credentials, registered callbacks, and physical-device checks are
   still required before calling any provider production-ready.
-

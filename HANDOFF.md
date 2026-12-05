@@ -7,8 +7,8 @@ portal behavior.
 
 ## Active invariants
 
-The 2026-11-19 source pins the Worker auth library, auth CLI, Better Auth core
-and Expo adapter to 1.7.26. Expo SDK 58.0.26 uses Dev Client 58.0.21 and WebBrowser
+The 2026-12-05 source pins the Worker auth library, auth CLI, Better Auth core
+and Expo adapter to 1.7.27. Expo SDK 58.1.1 uses Dev Client 58.0.22 and WebBrowser
 58.1.0. Host cookie reads and prepared-session commits remain synchronous.
 The account write hooks discard provider tokens. Follow the
 [Google ID token cleanup procedure](docs/OPERATIONS.md#google-id-token-cleanup)

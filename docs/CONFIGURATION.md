@@ -7,41 +7,41 @@ options and never read environment variables.
 
 ## Worker bindings
 
-| Name | Kind | Purpose |
-| --- | --- | --- |
-| `DB` | D1 binding | isolated service database |
-| `AUTH_RATE_LIMITER` | binding | authentication abuse limit |
-| `SYNC_RATE_LIMITER` | binding | sync write/read limit |
-| `ALLOWED_COLLECTIONS` | public var | exact sync collection allowlist |
-| `RETAINED_TOMBSTONE_TARGETS` | public var | optional strict compaction targets |
-| `BETTER_AUTH_URL` | public var | canonical HTTPS Worker origin |
-| `TRUSTED_ORIGINS` | public var | exact Better Auth origins; no wildcard |
-| `GOOGLE_WEB_CLIENT_ID` | public var | Google ID-token audience |
-| `NATIVE_APPLICATION_ID` | public var | exact Android application ID |
-| `BETTER_AUTH_SECRET` | Worker secret | active session-signing secret |
-| `BETTER_AUTH_SECRETS` | Worker secret | versioned rotation keyring |
+| Name                         | Kind          | Purpose                                |
+| ---------------------------- | ------------- | -------------------------------------- |
+| `DB`                         | D1 binding    | isolated service database              |
+| `AUTH_RATE_LIMITER`          | binding       | authentication abuse limit             |
+| `SYNC_RATE_LIMITER`          | binding       | sync write/read limit                  |
+| `ALLOWED_COLLECTIONS`        | public var    | exact sync collection allowlist        |
+| `RETAINED_TOMBSTONE_TARGETS` | public var    | optional strict compaction targets     |
+| `BETTER_AUTH_URL`            | public var    | canonical HTTPS Worker origin          |
+| `TRUSTED_ORIGINS`            | public var    | exact Better Auth origins; no wildcard |
+| `GOOGLE_WEB_CLIENT_ID`       | public var    | Google ID-token audience               |
+| `NATIVE_APPLICATION_ID`      | public var    | exact Android application ID           |
+| `BETTER_AUTH_SECRET`         | Worker secret | active session-signing secret          |
+| `BETTER_AUTH_SECRETS`        | Worker secret | versioned rotation keyring             |
 
 The optional request portal additionally uses a separate `REQUEST_DB` D1
 binding. All portal variables are ignored while `REQUEST_PORTAL_ENABLED` is not
 exactly `true`.
 
-| Name | Kind | Purpose |
-| --- | --- | --- |
-| `REQUEST_PORTAL_ORIGIN` | public var | exact custom HTTPS origin; `workers.dev` is rejected |
-| `REQUEST_PORTAL_ORGANIZATION_NAME` | public var | neutral organization display name |
-| `REQUEST_PORTAL_PRODUCT_NAME` | public var | host-product display name |
-| `REQUEST_PORTAL_PUBLIC_SCOPE` | public var | organization inquiry scope identifier |
-| `REQUEST_PORTAL_ACCOUNT_SCOPE` | public var | host-product request scope identifier |
-| `REQUEST_PORTAL_NOTICE_VERSION` | public var | released notice/consent version |
-| `REQUEST_EVIDENCE_POLICY_VERSION` | public var | released evidence-retention policy version |
-| `REQUEST_PORTAL_PENDING_MAX_AGE_DAYS` | public var | whole-day maximum pending interval, from 1 through 365; example `30` |
-| `REQUEST_DB_GENERATION` | public var | deployment-owned request database generation |
-| `REQUEST_PORTAL_TURNSTILE_SITE_KEY` | public var | hostname-restricted widget key |
-| `REQUEST_PORTAL_ACCESS_TEAM_DOMAIN` | public var | exact Access issuer origin |
-| `REQUEST_PORTAL_ACCESS_AUDIENCE` | public var | exact Access application AUD tag |
-| `REQUEST_PORTAL_ADMIN_EMAILS` | public var | comma-separated exact operator allowlist |
-| `REQUEST_PORTAL_TURNSTILE_SECRET_KEY` | Worker secret | Siteverify credential |
-| `REQUEST_SUBJECT_HMAC_KEY` | Worker secret | keyed subject-fingerprint key |
+| Name                                  | Kind          | Purpose                                                              |
+| ------------------------------------- | ------------- | -------------------------------------------------------------------- |
+| `REQUEST_PORTAL_ORIGIN`               | public var    | exact custom HTTPS origin; `workers.dev` is rejected                 |
+| `REQUEST_PORTAL_ORGANIZATION_NAME`    | public var    | neutral organization display name                                    |
+| `REQUEST_PORTAL_PRODUCT_NAME`         | public var    | host-product display name                                            |
+| `REQUEST_PORTAL_PUBLIC_SCOPE`         | public var    | organization inquiry scope identifier                                |
+| `REQUEST_PORTAL_ACCOUNT_SCOPE`        | public var    | host-product request scope identifier                                |
+| `REQUEST_PORTAL_NOTICE_VERSION`       | public var    | released notice/consent version                                      |
+| `REQUEST_EVIDENCE_POLICY_VERSION`     | public var    | released evidence-retention policy version                           |
+| `REQUEST_PORTAL_PENDING_MAX_AGE_DAYS` | public var    | whole-day maximum pending interval, from 1 through 365; example `30` |
+| `REQUEST_DB_GENERATION`               | public var    | deployment-owned request database generation                         |
+| `REQUEST_PORTAL_TURNSTILE_SITE_KEY`   | public var    | hostname-restricted widget key                                       |
+| `REQUEST_PORTAL_ACCESS_TEAM_DOMAIN`   | public var    | exact Access issuer origin                                           |
+| `REQUEST_PORTAL_ACCESS_AUDIENCE`      | public var    | exact Access application AUD tag                                     |
+| `REQUEST_PORTAL_ADMIN_EMAILS`         | public var    | comma-separated exact operator allowlist                             |
+| `REQUEST_PORTAL_TURNSTILE_SECRET_KEY` | Worker secret | Siteverify credential                                                |
+| `REQUEST_SUBJECT_HMAC_KEY`            | Worker secret | keyed subject-fingerprint key                                        |
 
 `REQUEST_PORTAL_ACCOUNT_DELETION_ENABLED` and
 `REQUEST_PORTAL_IDENTITY_ISSUE_ENABLED` are independent release flags and

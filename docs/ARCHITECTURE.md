@@ -14,7 +14,7 @@ Host Android app
              v
 Cloudflare Worker
   strict native-auth guard
-  Better Auth 1.7.26
+  Better Auth 1.7.27
   user-scoped sync repository
              |
              v

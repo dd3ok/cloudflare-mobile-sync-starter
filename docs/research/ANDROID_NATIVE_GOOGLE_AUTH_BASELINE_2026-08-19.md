@@ -119,10 +119,10 @@ Google의 ID-token 직접 로그인 요청은 browser CSRF cookie에 의존하�
 
 환경을 완전히 분리한다.
 
-| 환경 | Google Cloud project | Android application ID | Web client | Android client |
-| --- | --- | --- | --- | --- |
-| Development | 별도 dev project | `com.example.app.dev` | dev backend audience | dev package + 실제 dev signing SHA-1 |
-| Production | 별도 production project | `com.example.app` | production backend audience | production package + 배포물을 실제 서명하는 SHA-1 |
+| 환경        | Google Cloud project    | Android application ID | Web client                  | Android client                                    |
+| ----------- | ----------------------- | ---------------------- | --------------------------- | ------------------------------------------------- |
+| Development | 별도 dev project        | `com.example.app.dev`  | dev backend audience        | dev package + 실제 dev signing SHA-1              |
+| Production  | 별도 production project | `com.example.app`      | production backend audience | production package + 배포물을 실제 서명하는 SHA-1 |
 
 각 환경에서 Web client와 Android client는 같은 Google Cloud project에 둔다.
 

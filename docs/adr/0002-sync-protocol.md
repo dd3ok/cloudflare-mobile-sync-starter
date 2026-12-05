@@ -24,16 +24,16 @@ Use separate bounded push and pull endpoints over HTTPS.
 
 Initial limits are intentionally conservative:
 
-| Item | Limit |
-| --- | ---: |
-| Request body | 256 KiB |
-| Mutations per push | 25 |
-| Pull page | default 50, maximum 100 |
-| JSON payload | 64 KiB after serialization |
-| JSON nesting | 20 levels |
-| Collection name | 64 characters |
-| Record ID | 128 characters |
-| Mutation ID | 128 characters |
+| Item               |                      Limit |
+| ------------------ | -------------------------: |
+| Request body       |                    256 KiB |
+| Mutations per push |                         25 |
+| Pull page          |    default 50, maximum 100 |
+| JSON payload       | 64 KiB after serialization |
+| JSON nesting       |                  20 levels |
+| Collection name    |              64 characters |
+| Record ID          |             128 characters |
+| Mutation ID        |             128 characters |
 
 ## Rationale
 
