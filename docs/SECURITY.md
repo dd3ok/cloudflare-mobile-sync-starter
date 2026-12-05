@@ -14,24 +14,24 @@ Reviewed: 2026-08-26
 
 ## Principal controls
 
-| Threat | Control |
-| --- | --- |
+| Threat                       | Control                                                                                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Stolen/replayed Google token | server-issued 256-bit nonce, five-minute TTL, digest-only D1 storage, atomic one-time consumption, Better Auth nonce and JWT verification |
-| Browser OAuth bypass | strict direct-ID-token body; callback and link routes return `404` |
-| Provider token exposure | access/refresh token fields and caller profiles rejected; native branch stores no provider token in D1 |
-| Cross-user access | no application API accepts `userId`; every SQL operation is session-user scoped |
-| Account takeover by email | provider identity is `(google, sub)`; implicit email linking disabled |
-| Secret leakage | only Better Auth keys are Worker secrets; logging excludes tokens, cookies, bodies, and provider profiles |
-| Oversized or malformed input | bounded streaming body parser plus strict Zod schemas and field limits |
-| Abuse | Cloudflare auth/sync rate-limit bindings and Better Auth route limits |
-| Account deletion race | expected-subject header, fresh session, durable operation ID, cascading D1 deletion, recoverable PII-free receipt |
-| Stale security rows | once-per-minute cleanup for nonce attempts and deletion receipts |
-| Portal receipt theft | 192-bit fragment then POST bearer, digest-only storage, constant-work comparison, uniform miss and rate limit |
-| Portal account creation | direct Google proof plus exact existing `(google, sub)` lookup; no portal session or sign-up |
-| Portal administrator bypass | Access edge policy plus Worker-side signature, issuer, exact audience, time, type, and exact-email checks |
-| Restored request details | append-only APP_DB purge ledger reapplied and verified before every portal response; failure returns maintenance `503` |
-| Forgotten pending request | immutable receipt-time maximum; text-bearing cases expire to `rejected/expired` before the existing seven-day terminal purge |
-| Support-email retention | reject-only Email handler calls `setReject()` without reading message metadata or raw content |
+| Browser OAuth bypass         | strict direct-ID-token body; callback and link routes return `404`                                                                        |
+| Provider token exposure      | access/refresh token fields and caller profiles rejected; native branch stores no provider token in D1                                    |
+| Cross-user access            | no application API accepts `userId`; every SQL operation is session-user scoped                                                           |
+| Account takeover by email    | provider identity is `(google, sub)`; implicit email linking disabled                                                                     |
+| Secret leakage               | only Better Auth keys are Worker secrets; logging excludes tokens, cookies, bodies, and provider profiles                                 |
+| Oversized or malformed input | bounded streaming body parser plus strict Zod schemas and field limits                                                                    |
+| Abuse                        | Cloudflare auth/sync rate-limit bindings and Better Auth route limits                                                                     |
+| Account deletion race        | expected-subject header, fresh session, durable operation ID, cascading D1 deletion, recoverable PII-free receipt                         |
+| Stale security rows          | once-per-minute cleanup for nonce attempts and deletion receipts                                                                          |
+| Portal receipt theft         | 192-bit fragment then POST bearer, digest-only storage, constant-work comparison, uniform miss and rate limit                             |
+| Portal account creation      | direct Google proof plus exact existing `(google, sub)` lookup; no portal session or sign-up                                              |
+| Portal administrator bypass  | Access edge policy plus Worker-side signature, issuer, exact audience, time, type, and exact-email checks                                 |
+| Restored request details     | append-only APP_DB purge ledger reapplied and verified before every portal response; failure returns maintenance `503`                    |
+| Forgotten pending request    | immutable receipt-time maximum; text-bearing cases expire to `rejected/expired` before the existing seven-day terminal purge              |
+| Support-email retention      | reject-only Email handler calls `setReject()` without reading message metadata or raw content                                             |
 
 ## Token policy
 

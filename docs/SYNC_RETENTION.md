@@ -9,11 +9,11 @@ post-migration checks.
 
 ## Live D1 retention states
 
-| State | `sync_records` | `sync_changes` | `sync_mutations` |
-| --- | --- | --- | --- |
-| Active record | current payload | accepted change snapshots | mutation identity/status and result snapshot; submitted request payload is `NULL` |
-| Deleted record | latest tombstone, payload `NULL` | latest tombstone only | identities/statuses remain; every result for that record is the latest tombstone and all payload columns are `NULL` |
-| Deleted account | removed by `user` foreign-key cascade | removed | removed |
+| State           | `sync_records`                        | `sync_changes`            | `sync_mutations`                                                                                                    |
+| --------------- | ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Active record   | current payload                       | accepted change snapshots | mutation identity/status and result snapshot; submitted request payload is `NULL`                                   |
+| Deleted record  | latest tombstone, payload `NULL`      | latest tombstone only     | identities/statuses remain; every result for that record is the latest tombstone and all payload columns are `NULL` |
+| Deleted account | removed by `user` foreign-key cascade | removed                   | removed                                                                                                             |
 
 Tombstones and compacted mutation identities have no TTL in v1. They are the
 minimum durable state needed for an arbitrarily stale device to observe a

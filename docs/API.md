@@ -8,31 +8,31 @@ inputs.
 
 ## Endpoints
 
-| Method | Path | Authentication | Purpose |
-| --- | --- | --- | --- |
-| `GET` | `/health` | none | D1 readiness and protocol version |
-| `POST` | `/v1/native-auth/google/attempts` | none; rate-limited | issue a five-minute native nonce attempt |
-| `POST` | `/v1/auth/sign-in/social` | one-time attempt + Google ID token | create a Better Auth session |
-| `GET` | `/v1/auth/get-session` | session | restore current session |
-| `POST` | `/v1/auth/sign-out` | session | revoke current session |
-| `POST` | `/v1/sync/push` | session | apply up to 25 ordered mutations |
-| `POST` | `/v1/sync/retained-tombstone` | session | compact a configured non-sensitive marker |
-| `GET` | `/v1/sync/pull` | session | pull bounded changes after a cursor |
-| `GET` | `/v1/account` | session | current profile and provider identifiers |
-| `DELETE` | `/v1/account` | fresh session | delete service data and return a receipt |
-| `POST` | `/v1/account-deletions/status` | deletion capability | recover a completed deletion receipt |
+| Method   | Path                              | Authentication                     | Purpose                                   |
+| -------- | --------------------------------- | ---------------------------------- | ----------------------------------------- |
+| `GET`    | `/health`                         | none                               | D1 readiness and protocol version         |
+| `POST`   | `/v1/native-auth/google/attempts` | none; rate-limited                 | issue a five-minute native nonce attempt  |
+| `POST`   | `/v1/auth/sign-in/social`         | one-time attempt + Google ID token | create a Better Auth session              |
+| `GET`    | `/v1/auth/get-session`            | session                            | restore current session                   |
+| `POST`   | `/v1/auth/sign-out`               | session                            | revoke current session                    |
+| `POST`   | `/v1/sync/push`                   | session                            | apply up to 25 ordered mutations          |
+| `POST`   | `/v1/sync/retained-tombstone`     | session                            | compact a configured non-sensitive marker |
+| `GET`    | `/v1/sync/pull`                   | session                            | pull bounded changes after a cursor       |
+| `GET`    | `/v1/account`                     | session                            | current profile and provider identifiers  |
+| `DELETE` | `/v1/account`                     | fresh session                      | delete service data and return a receipt  |
+| `POST`   | `/v1/account-deletions/status`    | deletion capability                | recover a completed deletion receipt      |
 
 When the optional request portal is enabled on its exact custom origin, it also
 provides:
 
-| Method | Path | Authentication | Purpose |
-| --- | --- | --- | --- |
-| `GET` | `/`, `/en/` | none | paired request and receipt-view pages |
-| `POST` | `/api/google-challenge` | same origin; rate-limited | issue a five-minute one-shot web nonce |
-| `POST` | `/api/cases` | Google proof or Turnstile | open or resume one request |
-| `POST` | `/api/cases/view` | secret receipt; rate-limited | read the public status and response |
-| `GET` | `/admin/` | Access JWT + exact operator | review up to 50 pending cases |
-| `POST` | `/admin/cases/:id/resolve` | Access JWT + exact operator | resolve one non-deletion case once |
+| Method | Path                       | Authentication               | Purpose                                |
+| ------ | -------------------------- | ---------------------------- | -------------------------------------- |
+| `GET`  | `/`, `/en/`                | none                         | paired request and receipt-view pages  |
+| `POST` | `/api/google-challenge`    | same origin; rate-limited    | issue a five-minute one-shot web nonce |
+| `POST` | `/api/cases`               | Google proof or Turnstile    | open or resume one request             |
+| `POST` | `/api/cases/view`          | secret receipt; rate-limited | read the public status and response    |
+| `GET`  | `/admin/`                  | Access JWT + exact operator  | review up to 50 pending cases          |
+| `POST` | `/admin/cases/:id/resolve` | Access JWT + exact operator  | resolve one non-deletion case once     |
 
 Portal POSTs require an exact `Origin` match and JSON bodies. Request and
 response text are UTF-8 plain text capped at 4 KiB. Receipt secrets are never
