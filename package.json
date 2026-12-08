@@ -23,11 +23,11 @@
     "typecheck": "pnpm build:packages && pnpm -r --if-present typecheck"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.10",
     "@types/node": "24.19.2",
     "ajv": "8.20.0",
     "jsonc-parser": "3.3.1",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

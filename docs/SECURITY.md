@@ -53,7 +53,7 @@ subjects and fingerprints, Access emails, IP addresses, and user agents.
 
 ## Known conditional risk
 
-`react-native-nitro-google-signin` 2.0.0 is new. It is isolated behind
+`react-native-nitro-google-signin` 2.3.1 is isolated behind
 `NativeGoogleCredentialProvider` and is not considered production-approved until
 the signed physical-device gate passes. The replacement boundary is deliberately
 small so a standalone Expo Module can replace it without changing server or
