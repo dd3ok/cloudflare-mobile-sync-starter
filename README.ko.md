@@ -46,6 +46,11 @@ pnpm --filter @cloudflare-mobile-sync/worker dev
 pnpm check
 ```
 
+`pnpm expo:check`로 예제 앱과 공용 Expo 클라이언트의 SDK 호환성을 확인합니다.
+현재 SDK의 권장 버전을 적용할 때는 `pnpm expo:sync`를 실행한 뒤 두 매니페스트와
+공유 잠금 파일의 변경을 검토하고 `pnpm check`를 실행합니다. Dependabot은 Expo와
+React의 일반 업데이트를 한 PR로 묶고, CI가 실제 호환 여부를 검사합니다.
+
 `apps/worker/.dev.vars.example`을 무시되는 `.dev.vars`로 복사하고 Better Auth
 secret 예시값을 교체하세요. 커밋된 Wrangler 파일은 비운영 예제입니다. 이
 파일로 원격 migration이나 배포를 실행하면 안 됩니다.

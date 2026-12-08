@@ -13,6 +13,8 @@
     "build:packages": "pnpm --filter @cloudflare-mobile-sync/api-contract build && pnpm --filter @cloudflare-mobile-sync/client-core build && pnpm --filter @cloudflare-mobile-sync/expo-client build",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm security:secrets",
     "format": "biome format --write .",
+    "expo:check": "pnpm --filter @cloudflare-mobile-sync/expo-app exec expo install --check && pnpm --filter @cloudflare-mobile-sync/expo-client exec expo install --check",
+    "expo:sync": "pnpm --filter @cloudflare-mobile-sync/expo-app exec expo install --fix --pnpm && pnpm --filter @cloudflare-mobile-sync/expo-client exec expo install --fix --pnpm && pnpm expo:check",
     "lint": "biome check .",
     "security:audit": "node scripts/security-audit.mjs",
     "security:secrets": "node scripts/check-secrets.mjs",

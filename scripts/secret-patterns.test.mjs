@@ -1,6 +1,53 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { historySecretGrepPattern, matchingSecretPatterns } from "./secret-patterns.mjs";
+
+test("scans Unicode paths and reports each historical commit using path-specific rules", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sync-secret-check-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "core.hooksPath=.git/empty-hooks",
+        "-c",
+        "commit.gpgSign=false",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        ...args,
+      ],
+      { cwd, encoding: "utf8" },
+    ).trim();
+  git("init", "--quiet");
+  const value = "x".repeat(32);
+  const config = "한글 설정.env";
+  const assignment = `better_auth_secret=${value}\n`;
+  writeFileSync(join(cwd, config), assignment);
+  writeFileSync(join(cwd, "example.ts"), assignment);
+  git("add", "-f", "--", config, "example.ts");
+  git("commit", "-qm", "fixture");
+  const first = git("rev-parse", "HEAD");
+  git("commit", "--allow-empty", "-qm", "same tree");
+  const second = git("rev-parse", "HEAD");
+
+  const script = fileURLToPath(new URL("./check-secrets.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [script], { cwd, encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes(`current: ${config} (server secret assignment)`));
+  for (const commit of [first, second]) {
+    assert.ok(result.stderr.includes(`history: ${commit}:${config} (server secret assignment)`));
+  }
+  assert.ok(!result.stderr.includes("example.ts"));
+  assert.ok(!result.stderr.includes(value));
+});
 
 test("recognizes structured provider and platform credentials", () => {
   const samples = [

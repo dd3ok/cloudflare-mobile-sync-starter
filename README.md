@@ -46,6 +46,12 @@ pnpm --filter @cloudflare-mobile-sync/worker dev
 pnpm check
 ```
 
+Run `pnpm expo:check` to compare the reference app and Expo client with their SDK.
+For updates within the current SDK, run `pnpm expo:sync`, review both manifests
+and the shared lockfile, then run `pnpm check`. Dependabot groups ordinary Expo
+and React updates into one review. The SDK compatibility check decides which
+versions can land together.
+
 Copy `apps/worker/.dev.vars.example` to the ignored `.dev.vars` file and replace
 the Better Auth secret placeholders. The committed Wrangler file is a
 non-production example. Do not run a remote migration or deploy from it.
