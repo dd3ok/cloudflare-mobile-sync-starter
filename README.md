@@ -52,6 +52,7 @@ and the shared lockfile, then run `pnpm check`.
 
 Dependabot groups weekly minor and patch updates separately for npm and GitHub
 Actions. Major upgrades get individual reviews. Security updates stay separate.
+Keep the major version of `@types/node` aligned with the Node version used by CI.
 For SDK 58, update React, React DOM, React Native and AsyncStorage together with
 the SDK. TypeScript and SDK modules with a tilde range get patch updates only.
 The TypeScript rule also covers the root compiler. On SDK upgrades, review
