@@ -9,7 +9,7 @@ Reviewed: 2026-11-19
 | Mobile                    | Expo SDK 58 / React Native 0.88                  | supported; native build required                                           |
 | Native Google             | `react-native-nitro-google-signin` 2.0.0         | conditional pending signed-device gate                                     |
 | Nitro runtime             | `react-native-nitro-modules` 0.37.2              | exact reference-app pin                                                    |
-| Authentication            | Better Auth, core and `@better-auth/expo` 1.7.27 | synchronous host session ownership and pre-upgrade cookie formats retained |
+| Authentication            | Better Auth, core and `@better-auth/expo` 1.7.29 | synchronous host session ownership and pre-upgrade cookie formats retained |
 | Worker                    | Hono + Cloudflare Workers                        | active                                                                     |
 | Database                  | Better Auth direct D1 + platform migrations      | active                                                                     |
 | Other providers/platforms | iOS, Kakao, Naver                                | not implemented                                                            |
