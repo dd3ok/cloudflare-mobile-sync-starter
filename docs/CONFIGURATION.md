@@ -90,8 +90,8 @@ client ID at sign-in, so the app does not need a second copy. All
 there.
 
 Use an Expo development or release build. Expo Go cannot load the Credential
-Manager native module. `react-native-nitro-google-signin` 2.0.0 and
-`react-native-nitro-modules` 0.36.5 are exact pins in the reference app.
+Manager native module. `react-native-nitro-google-signin` 2.3.1 and
+`react-native-nitro-modules` 0.37.2 are exact pins in the reference app.
 
 ## Deployment ownership
 

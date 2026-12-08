@@ -17,7 +17,7 @@ database. This repository is a reusable starter source tree, not a shared hosted
   secrets, Kakao, and Naver are not part of the active baseline.
 - Sync remains local-first, user-scoped, bounded, and explicit.
 
-`react-native-nitro-google-signin` 2.0.0 is pinned behind a narrow adapter. It
+`react-native-nitro-google-signin` 2.3.1 is pinned behind a narrow adapter. It
 must pass a production-signed physical-device gate before any product release.
 
 ## Workspace
@@ -52,6 +52,7 @@ and the shared lockfile, then run `pnpm check`.
 
 Dependabot groups weekly minor and patch updates separately for npm and GitHub
 Actions. Major upgrades get individual reviews. Security updates stay separate.
+Keep the major version of `@types/node` aligned with the Node version used by CI.
 For SDK 58, update React, React DOM, React Native and AsyncStorage together with
 the SDK. TypeScript and SDK modules with a tilde range get patch updates only.
 The TypeScript rule also covers the root compiler. On SDK upgrades, review

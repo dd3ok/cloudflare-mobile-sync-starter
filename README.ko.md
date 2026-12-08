@@ -17,7 +17,7 @@ Cloudflare Worker와 D1 데이터베이스를 독립적으로 배포합니다. �
   secret, Kakao, Naver는 활성 기준에서 제외했습니다.
 - 동기화는 local-first이며 사용자별 범위와 요청 크기를 엄격히 제한합니다.
 
-`react-native-nitro-google-signin` 2.0.0은 좁은 어댑터 뒤에 고정했습니다.
+`react-native-nitro-google-signin` 2.3.1은 좁은 어댑터 뒤에 고정했습니다.
 실제 제품 출시는 production 서명 실기기 검증을 통과한 뒤에만 승인합니다.
 
 ## 저장소 구조
@@ -52,6 +52,7 @@ pnpm check
 
 Dependabot은 매주 마이너·패치 업데이트를 npm과 GitHub Actions별로 한 PR씩 묶습니다.
 메이저 업그레이드는 개별 검토하고 보안 업데이트는 따로 처리합니다.
+`@types/node`의 메이저 버전은 CI에서 실행하는 Node 버전에 맞춥니다.
 SDK 58에서는 React, React DOM, React Native, AsyncStorage를 SDK와 함께 갱신합니다.
 TypeScript와 SDK가 `~` 범위로 지정한 모듈은 패치만 자동으로 제안합니다.
 TypeScript 규칙은 루트 컴파일러에도 적용됩니다. SDK를 올릴 때는 새 호환 범위에 맞춰

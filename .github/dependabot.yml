@@ -13,6 +13,9 @@ updates:
     # Recheck these rules with pnpm expo:check on each SDK upgrade.
     # Use update-types so security fixes remain eligible.
     ignore:
+      # CI runs Node 24. Raise the type major with the supported runtime.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
       # SDK 58 requires exact versions. Update these through pnpm expo:sync.
       - dependency-name: react
         update-types:
