@@ -17,7 +17,7 @@ Cloudflare Worker와 D1 데이터베이스를 독립적으로 배포합니다. �
   secret, Kakao, Naver는 활성 기준에서 제외했습니다.
 - 동기화는 local-first이며 사용자별 범위와 요청 크기를 엄격히 제한합니다.
 
-`react-native-nitro-google-signin` 2.0.0은 좁은 어댑터 뒤에 고정했습니다.
+`react-native-nitro-google-signin` 2.3.1은 좁은 어댑터 뒤에 고정했습니다.
 실제 제품 출시는 production 서명 실기기 검증을 통과한 뒤에만 승인합니다.
 
 ## 저장소 구조

@@ -101,7 +101,7 @@ real Google sign-in/device restore, or human release approval.
 
 ## Release gate
 
-The pinned `react-native-nitro-google-signin` 2.0.0 adapter is conditional until
+The pinned `react-native-nitro-google-signin` 2.3.1 adapter is conditional until
 an Expo SDK 58 production-signed Android build verifies returning account, new
 account picker, explicit button fallback, cancellation, nonce mismatch, expiry,
 replay rejection, session restore, logout, and account deletion. Keep the

@@ -17,7 +17,7 @@ database. This repository is a reusable starter source tree, not a shared hosted
   secrets, Kakao, and Naver are not part of the active baseline.
 - Sync remains local-first, user-scoped, bounded, and explicit.
 
-`react-native-nitro-google-signin` 2.0.0 is pinned behind a narrow adapter. It
+`react-native-nitro-google-signin` 2.3.1 is pinned behind a narrow adapter. It
 must pass a production-signed physical-device gate before any product release.
 
 ## Workspace
