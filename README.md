@@ -48,9 +48,15 @@ pnpm check
 
 Run `pnpm expo:check` to compare the reference app and Expo client with their SDK.
 For updates within the current SDK, run `pnpm expo:sync`, review both manifests
-and the shared lockfile, then run `pnpm check`. Dependabot groups ordinary Expo
-and React updates into one review. The SDK compatibility check decides which
-versions can land together.
+and the shared lockfile, then run `pnpm check`.
+
+Dependabot groups weekly minor and patch updates separately for npm and GitHub
+Actions. Major upgrades get individual reviews. Security updates stay separate.
+For SDK 58, update React, React DOM, React Native and AsyncStorage together with
+the SDK. TypeScript and SDK modules with a tilde range get patch updates only.
+The TypeScript rule also covers the root compiler. On SDK upgrades, review
+[`dependabot.yml`](.github/dependabot.yml) against the new SDK requirements and
+run `pnpm expo:check` in addition to the full checks.
 
 Copy `apps/worker/.dev.vars.example` to the ignored `.dev.vars` file and replace
 the Better Auth secret placeholders. The committed Wrangler file is a

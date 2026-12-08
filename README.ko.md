@@ -48,8 +48,14 @@ pnpm check
 
 `pnpm expo:check`로 예제 앱과 공용 Expo 클라이언트의 SDK 호환성을 확인합니다.
 현재 SDK의 권장 버전을 적용할 때는 `pnpm expo:sync`를 실행한 뒤 두 매니페스트와
-공유 잠금 파일의 변경을 검토하고 `pnpm check`를 실행합니다. Dependabot은 Expo와
-React의 일반 업데이트를 한 PR로 묶고, CI가 실제 호환 여부를 검사합니다.
+공유 잠금 파일의 변경을 검토하고 `pnpm check`를 실행합니다.
+
+Dependabot은 매주 마이너·패치 업데이트를 npm과 GitHub Actions별로 한 PR씩 묶습니다.
+메이저 업그레이드는 개별 검토하고 보안 업데이트는 따로 처리합니다.
+SDK 58에서는 React, React DOM, React Native, AsyncStorage를 SDK와 함께 갱신합니다.
+TypeScript와 SDK가 `~` 범위로 지정한 모듈은 패치만 자동으로 제안합니다.
+TypeScript 규칙은 루트 컴파일러에도 적용됩니다. SDK를 올릴 때는 새 호환 범위에 맞춰
+[`dependabot.yml`](.github/dependabot.yml)을 검토하고 전체 검사와 함께 `pnpm expo:check`를 실행합니다.
 
 `apps/worker/.dev.vars.example`을 무시되는 `.dev.vars`로 복사하고 Better Auth
 secret 예시값을 교체하세요. 커밋된 Wrangler 파일은 비운영 예제입니다. 이
