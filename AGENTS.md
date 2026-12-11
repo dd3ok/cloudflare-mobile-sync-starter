@@ -1,6 +1,6 @@
 # Repository instructions
 
-For development, debugging, tests, CI, and instruction changes in the Ponntail Studio workspace,
+For development, debugging, tests, CI, and instruction changes in the Habre Works workspace,
 follow the [shared development workflow](../docs/workflows/development.md). In a standalone
 checkout, follow this file and select the relevant [local checks](README.md#local-checks).
 Read `HANDOFF.md` and `docs/ARCHITECTURE.md` before changing the repository.
