@@ -22,11 +22,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@better-auth/core": "1.7.29",
-    "@better-auth/expo": "1.7.29",
+    "@better-auth/core": "1.7.30",
+    "@better-auth/expo": "1.7.30",
     "@cloudflare-mobile-sync/api-contract": "workspace:*",
     "@cloudflare-mobile-sync/client-core": "workspace:*",
-    "better-auth": "1.7.29",
+    "better-auth": "1.7.30",
     "expo-constants": "58.0.16",
     "expo-linking": "58.0.17",
     "expo-network": "58.0.6",
