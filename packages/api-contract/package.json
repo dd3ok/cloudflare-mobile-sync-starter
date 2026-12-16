@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./recovery-records": {
+      "types": "./dist/recovery-records.d.ts",
+      "default": "./dist/recovery-records.js"
     }
   },
   "files": [

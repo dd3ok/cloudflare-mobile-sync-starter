@@ -18,6 +18,7 @@ coverage/
 *.sqlite3
 *.db
 *.tsbuildinfo
+.work/recovery-lab-*/
 .DS_Store
 Thumbs.db
 

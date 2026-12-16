@@ -5,6 +5,12 @@ deployments. Read `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, ADR 0013, an
 ADR 0014, ADR 0017, and ADR 0018 before changing authentication, deployment, or request
 portal behavior.
 
+## Recovery experiment status
+
+Recovery experiment status (2026-09-15): expansion is paused; retain the reviewed code and tests.
+Use [the recovery delivery status](./docs/RECOVERY_DELIVERY.md) before resuming that work.
+Existing v1 behavior and release/restore gates remain in force.
+
 ## Active invariants
 
 The source pins the Worker auth library, auth CLI, Better Auth core and Expo

@@ -434,6 +434,54 @@ export type RetainedTombstoneRequest = z.infer<typeof retainedTombstoneRequestSc
 export type RetainedTombstoneResponse = z.infer<typeof retainedTombstoneResponseSchema>;
 export type PullQuery = z.infer<typeof pullQuerySchema>;
 export type PullResponse = z.infer<typeof pullResponseSchema>;
+
+// Opt-in recovery protocol. Existing v1 requests and responses remain unchanged.
+export const recoveryContextSchema = z
+  .object({
+    protocol: z.literal("recovery-v2"),
+    instanceId: z.string().min(1).max(128),
+    databaseLineage: z.string().min(1).max(128),
+    accountGeneration: z.string().min(1).max(128),
+    recoveryGeneration: z.string().uuid(),
+  })
+  .strict();
+export const recoveryPushRequestSchema = z
+  .object({
+    context: recoveryContextSchema,
+    request: pushRequestSchema,
+  })
+  .strict();
+export const recoveryPushResponseSchema = z
+  .object({
+    context: recoveryContextSchema,
+    response: pushResponseSchema,
+  })
+  .strict();
+export const recoveryPullRequestSchema = z
+  .object({
+    context: recoveryContextSchema,
+    request: pullQuerySchema,
+  })
+  .strict();
+export const recoveryPullResponseSchema = z
+  .object({
+    context: recoveryContextSchema,
+    response: pullResponseSchema,
+  })
+  .strict();
+export const recoveryRetainedRequestSchema = z
+  .object({
+    context: recoveryContextSchema,
+    request: retainedTombstoneRequestSchema,
+  })
+  .strict();
+export const recoveryRetainedResponseSchema = z
+  .object({
+    context: recoveryContextSchema,
+    response: retainedTombstoneResponseSchema,
+  })
+  .strict();
+export type RecoveryContext = z.infer<typeof recoveryContextSchema>;
 export type AccountResponse = z.infer<typeof accountResponseSchema>;
 export type AccountDeletionStatusRequest = z.infer<typeof accountDeletionStatusRequestSchema>;
 export type AccountDeletionOutcome = z.infer<typeof accountDeletionOutcomeSchema>;
