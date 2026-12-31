@@ -22,13 +22,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@better-auth/core": "1.7.30",
-    "@better-auth/expo": "1.7.30",
+    "@better-auth/core": "1.7.32",
+    "@better-auth/expo": "1.7.32",
     "@cloudflare-mobile-sync/api-contract": "workspace:*",
     "@cloudflare-mobile-sync/client-core": "workspace:*",
-    "better-auth": "1.7.30",
+    "better-auth": "1.7.32",
     "expo-constants": "58.0.16",
-    "expo-linking": "58.0.17",
+    "expo-linking": "58.0.18",
     "expo-network": "58.0.6",
     "expo-secure-store": "58.0.4",
     "expo-web-browser": "58.1.0"
@@ -39,7 +39,7 @@
     "react-native": "^0.88.0"
   },
   "devDependencies": {
-    "expo": "58.1.2",
+    "expo": "58.1.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
